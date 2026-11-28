@@ -71,7 +71,8 @@ ebpfsentinel-enterprise-agent content import \
 | `license-signing.pub` | Ed25519 | a customer `.lic` file (classical signature) |
 | `license-signing-pq.pub` | ML-DSA-65 (FIPS 204) | a customer `.lic` file (post-quantum signature) |
 
-Same rule: both must verify.
+Same rule: both must verify. The same pair signs the `manifest.sig` of an
+air-gap threat intel feed bundle, and the agent applies the same rule to it.
 
 A pair is named by its key id, the first sixteen hex characters of the SHA-256
 of both public halves. `ebpfsentinel-license keygen` prints it, every licence
