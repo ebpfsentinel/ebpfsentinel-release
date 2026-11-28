@@ -566,6 +566,9 @@ jobs:
           if [ "$REISSUE" = "true" ]; then
             NOTES="${NOTES}"$'\n\n'"REISSUED - this manifest replaces an earlier one for the same release, kept at ${SUPERSEDED}. Reason: ${REASON}"
           fi
+          # Never latest: `releases/latest/download/` must keep answering with
+          # the product release, whose demo lab and compose file it serves.
           gh release create "$TAG" pub/* \
+            --latest=false \
             --title "Measurements ${REL}" \
             --notes "$NOTES"

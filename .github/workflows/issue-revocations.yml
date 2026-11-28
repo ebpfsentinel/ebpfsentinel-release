@@ -222,7 +222,10 @@ jobs:
             echo "::error::$TAG already exists - serials are append-only"
             exit 1
           fi
+          # Never latest, here nor on the pointer below:
+          # `releases/latest/download/` keeps naming the product release.
           gh release create "$TAG" pub/* \
+            --latest=false \
             --title "Revocations serial ${SERIAL}" \
             --notes "Dual-signed revocation list, serial ${SERIAL}. Immutable snapshot; consumers should poll the revocations/current pointer. See docs/REVOCATION.md."
 
@@ -234,5 +237,6 @@ jobs:
         run: |
           gh release delete revocations/current --yes --cleanup-tag 2>/dev/null || true
           gh release create revocations/current pub/* \
+            --latest=false \
             --title "Revocations (current)" \
             --notes "Current dual-signed revocation list, serial ${SERIAL}. This pointer is replaced on every update; the immutable snapshot is revocations/v${SERIAL}. Reject any list whose serial is lower than one you have already seen. See docs/REVOCATION.md."
