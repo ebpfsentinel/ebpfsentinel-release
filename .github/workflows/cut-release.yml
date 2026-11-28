@@ -21,14 +21,9 @@
 # After publishing the draft, run issue-measurements.yml for the same version
 # to produce the signed inventory.
 #
-# Prerequisites, once:
-#   - secret SIBLING_READ_TOKEN: fine-grained PAT with contents:read on
-#     the component repositories (the private ones cannot be checked out with
-#     GITHUB_TOKEN from here)
-#   - each package this release publishes grants this repository Write under
-#     "Manage Actions access"; GITHUB_TOKEN then covers both the image push and
-#     the cosign signature push
-#   - environment `crates-io` with CARGO_REGISTRY_TOKEN, for anomstream
+# Prerequisites, once: the table in docs/RELEASES.md, which names every
+# secret, variable and environment a workflow here reads. A run that is not a
+# dry run refuses to start while TELEMETRY_ENDPOINT is empty.
 name: Cut release
 
 on:
@@ -109,6 +104,20 @@ jobs:
             echo "::error::releases/${REL}.yaml does not exist. Declare the release before cutting it"
             exit 1
           }
+
+      # The variable is compiled into both agents as their heartbeat endpoint,
+      # and an empty one ships agents that never report. A dry run pushes
+      # nothing, so it may build without it; anything that publishes may not.
+      - name: Refuse a release without its heartbeat endpoint
+        if: ${{ !inputs.dry-run }}
+        env:
+          ENDPOINT: ${{ vars.TELEMETRY_ENDPOINT }}
+        run: |
+          set -euo pipefail
+          if [ -z "$ENDPOINT" ]; then
+            echo "::error::repository variable TELEMETRY_ENDPOINT is empty. Set it before cutting a release (docs/RELEASES.md, One-time prerequisites), or run with dry-run."
+            exit 1
+          fi
 
       # Checked before anything is built, because the builds push the version
       # tags: a published release would have its images replaced long before
@@ -440,10 +449,10 @@ jobs:
           set -euo pipefail
           cp "metadata/releases/${REL}.yaml" "assets/release-${REL}.yaml"
           args=(--title "eBPFsentinel ${REL}" --notes-file metadata/release-notes.md)
-          if [ "$DRAFT" = "true" ]; then
-            args+=(--draft)
-          fi
 
+          # The product release is the one `releases/latest/download/` serves
+          # (demo lab, compose file), so publishing it always marks it latest.
+          # A draft cannot be latest; it is marked when it is published.
           if gh release view "v${REL}" >/dev/null 2>&1; then
             # A draft is still ours to rebuild. A published release has been
             # downloaded and may already be measured, so replacing its assets
@@ -455,9 +464,15 @@ jobs:
             fi
             echo "v${REL} is a draft, replacing its assets"
             gh release upload "v${REL}" assets/* --clobber
-            gh release edit "v${REL}" "${args[@]}"
+            if [ "$DRAFT" = "true" ]; then
+              gh release edit "v${REL}" "${args[@]}"
+            else
+              gh release edit "v${REL}" "${args[@]}" --draft=false --latest
+            fi
+          elif [ "$DRAFT" = "true" ]; then
+            gh release create "v${REL}" assets/* "${args[@]}" --draft --latest=false
           else
-            gh release create "v${REL}" assets/* "${args[@]}"
+            gh release create "v${REL}" assets/* "${args[@]}" --latest
           fi
 
       - name: Next step
@@ -469,6 +484,8 @@ jobs:
             echo "### eBPFsentinel ${REL} cut"
             echo
             echo "Release drafted at https://github.com/${GITHUB_REPOSITORY}/releases/tag/v${REL}"
+            echo
+            echo "Once reviewed, publish it as the latest release: \`gh release edit v${REL} --draft=false --latest\`."
             echo
             echo "Now run **Issue measurements** for \`${REL}\` to produce the signed inventory."
           } >> "$GITHUB_STEP_SUMMARY"

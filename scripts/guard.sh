@@ -501,6 +501,134 @@ print("  PASS: no tracked file names our own release system")
 PY2
 [ $? -eq 0 ] || fail=1
 
+echo "[15] every gh release create says whether it is latest"
+python3 - <<'PY3'
+import glob, re, sys, yaml
+
+# GitHub marks the newest release latest unless told otherwise, and
+# `releases/latest/download/` must keep serving the product release. A
+# create that leaves it implicit lets a measurements or revocation release
+# take the pointer, so every one carries `--latest` or `--latest=<bool>`.
+LATEST = re.compile(r"(?<!\S)--latest(=(true|false))?(?!\S)")
+
+def commands(script):
+    """Logical command lines, backslash continuations joined."""
+    return re.sub(r"\\\n", " ", script).splitlines()
+
+def offenders(source, script):
+    return [f"{source}: {line.strip()[:120]}"
+            for line in commands(script)
+            if re.search(r"\bgh\s+release\s+create\b", line) and not LATEST.search(line)]
+
+sample = 'gh release create "$TAG" pub/* \\\n  --title t \\\n  --notes n\n'
+if not offenders("sample", sample) or offenders("sample", sample.replace("--title t", "--latest=false --title t")):
+    print("  FAIL: the latest-flag check does not tell an implicit create from an explicit one")
+    sys.exit(1)
+
+found = total = 0
+problems = []
+for path in sorted(glob.glob(".github/workflows/*.yml")):
+    doc = yaml.safe_load(open(path)) or {}
+    for job_name, job in (doc.get("jobs") or {}).items():
+        for i, step in enumerate(job.get("steps") or []):
+            script = step.get("run") or ""
+            total += len(re.findall(r"\bgh\s+release\s+create\b", script))
+            problems += offenders(f"{path}::{job_name}::{step.get('name', f'step{i}')}", script)
+for path in sorted(glob.glob("scripts/*.sh") + glob.glob("policy/*.sh")):
+    if path == "scripts/guard.sh":
+        continue
+    script = open(path).read()
+    total += len(re.findall(r"\bgh\s+release\s+create\b", script))
+    problems += offenders(path, script)
+if problems:
+    for p in problems:
+        print("  FAIL: gh release create without an explicit --latest flag in", p)
+    sys.exit(1)
+print(f"  PASS: {total} gh release create call(s), each with an explicit --latest flag")
+PY3
+[ $? -eq 0 ] || fail=1
+
+echo "[16] every secret, variable and environment a workflow reads is in the prerequisites table"
+python3 - <<'PY4'
+import glob, os, re, sys, yaml
+
+# A release owner configures the repository from one table in
+# docs/RELEASES.md. A name a workflow reads and the table omits is a run that
+# fails on the day it matters; a name the table lists and nothing reads is a
+# secret kept alive for no one. The table's "Read by" column is checked too,
+# so it cannot keep naming a workflow that stopped reading the value.
+TABLE_DOC = "docs/RELEASES.md"
+KINDS = {"secret": "secret", "environment secret": "secret",
+         "variable": "variable", "environment": "environment"}
+EXPR = re.compile(r"\$\{\{(.*?)\}\}", re.S)
+REF = re.compile(r"\b(secrets|vars)\s*(?:\.\s*([A-Za-z_][A-Za-z0-9_]*)|\[\s*['\"]([A-Za-z_][A-Za-z0-9_]*)['\"]\s*\])")
+
+def reads(text, doc):
+    found = set()
+    for expr in EXPR.findall(text):
+        for scope, dotted, indexed in REF.findall(expr):
+            name = dotted or indexed
+            if scope == "secrets" and name == "GITHUB_TOKEN":
+                continue
+            found.add(("secret" if scope == "secrets" else "variable", name))
+    for job in ((doc or {}).get("jobs") or {}).values():
+        env = (job or {}).get("environment")
+        if isinstance(env, dict):
+            env = env.get("name")
+        if env:
+            found.add(("environment", str(env)))
+    return found
+
+def table(text):
+    section = text.split("## One-time prerequisites", 1)
+    if len(section) < 2:
+        return None
+    body = section[1].split("\n## ", 1)[0]
+    rows = {}
+    for line in body.splitlines():
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        if len(cells) < 5 or not line.lstrip().startswith("|"):
+            continue
+        name = re.fullmatch(r"`([A-Za-z0-9_-]+)`", cells[0])
+        kind = KINDS.get(re.sub(r"\s*\(.*\)$", "", cells[1]))
+        if not name or not kind:
+            continue
+        rows[(kind, name.group(1))] = set(re.findall(r"`([A-Za-z0-9_.-]+\.yml)`", cells[2]))
+    return rows
+
+sample = 'env:\n  A: ${{ secrets.ONE }}\n  B: ${{ vars[\'TWO\'] }}\n  C: ${{ secrets.GITHUB_TOKEN }}\n'
+if reads(sample, {"jobs": {"j": {"environment": {"name": "three"}}}}) != {
+        ("secret", "ONE"), ("variable", "TWO"), ("environment", "three")}:
+    print("  FAIL: the reader does not find secrets, variables and environments in a sample workflow")
+    sys.exit(1)
+
+used = {}
+for path in sorted(glob.glob(".github/workflows/*.yml")):
+    text = open(path).read()
+    for key in reads(text, yaml.safe_load(text)):
+        used.setdefault(key, set()).add(os.path.basename(path))
+
+listed = table(open(TABLE_DOC).read())
+if not listed:
+    print(f"  FAIL: no prerequisites table found in {TABLE_DOC}")
+    sys.exit(1)
+
+problems = []
+for key in sorted(set(used) - set(listed)):
+    problems.append(f"{key[0]} {key[1]} is read by {', '.join(sorted(used[key]))} and not in the table")
+for key in sorted(set(listed) - set(used)):
+    problems.append(f"{key[0]} {key[1]} is in the table and no workflow reads it")
+for key in sorted(set(used) & set(listed)):
+    if used[key] != listed[key]:
+        problems.append(f"{key[0]} {key[1]}: table says read by {sorted(listed[key])}, workflows read it in {sorted(used[key])}")
+if problems:
+    for p in problems:
+        print(f"  FAIL: {p} ({TABLE_DOC})")
+    sys.exit(1)
+print(f"  PASS: {len(used)} secret(s), variable(s) and environment(s), each listed with the workflows that read it")
+PY4
+[ $? -eq 0 ] || fail=1
+
 echo
 if [ "$fail" -eq 0 ]; then
   echo "guard: OK"

@@ -123,9 +123,11 @@ one job and a repo-wide write.
 
 ## 5. Secrets
 
-- Only three secrets exist: `RELEASE_SIGNING_KEY_ED25519`,
-  `RELEASE_SIGNING_KEY_MLDSA`, `SIBLING_READ_TOKEN`. Image and blob signing is
-  keyless and needs **no** stored secret.
+- Every secret, variable and environment a workflow here reads is listed once,
+  with the workflows that read it, what it is for and who sets it, in the
+  prerequisites table of [`RELEASES.md`](RELEASES.md#one-time-prerequisites);
+  `scripts/guard.sh` fails when a workflow and that table disagree. Image and
+  blob signing is keyless and needs **no** stored secret.
 - `SIBLING_READ_TOKEN` is a fine-grained token, read-only, with the shortest
   workable expiry. It is the one token every repository here uses to read a
   private sibling, under that one name, so that there is one thing to rotate

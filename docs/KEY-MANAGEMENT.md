@@ -6,7 +6,7 @@ different audience, and a compromise of one must not forge the other.
 
 | Key | Signs | Answers | Held in |
 |---|---|---|---|
-| **Release signing** (Ed25519 + ML-DSA-65) | `measurements.json` → `measurements.signed` | "is this the artifact we published?" | `RELEASE_SIGNING_KEY_*` secrets in this repo |
+| **Release signing** (Ed25519 + ML-DSA-65) | `measurements.json` → `measurements.signed` | "is this the artifact we published?" | `RELEASE_SIGNING_KEY_*` secrets of the `release-signing` environment in this repo |
 | **License signing** (Ed25519 + ML-DSA-65) | customer `.lic` files, activation keys | "is this customer entitled to run it?" | private halves offline, never in this repo or any CI secret; public halves in `policy/keys/` |
 | **Content signing** (Ed25519 + ML-DSA-65) | `content-manifest.json` → `content-manifest.sig` | "is this the content we published?" | `CONTENT_SIGNING_KEY_*` secrets held by the system that cuts a bundle, never in this repository |
 | **Content keyless** (no key) | the same `content-manifest.json` → `content-manifest.cosign.bundle` | "who published this content?" | nothing stored - Fulcio short-lived certs, identity pinned to the cutting workflow |
@@ -27,10 +27,47 @@ compromise of the CI secret - which by construction is reachable from a
 workflow run - also mints licenses. Keep them apart, and keep the license keys
 out of CI entirely.
 
+## Where the tool comes from
+
+Every ceremony below runs `ebpfsentinel-license`, which ships in the
+enterprise release tarball. The first ceremony cannot take it from there:
+`build-enterprise.yml` refuses to build without the public keys this ceremony
+produces, so no enterprise release exists yet. That one time, build the tool
+from the enterprise commit the first release manifest pins, with the two
+siblings its path dependencies resolve against laid out beside it, on a
+connected machine:
+
+```bash
+REL=<first version>
+mkdir ceremony
+./scripts/check-release-manifest.py --components "releases/$REL.yaml" \
+  | while IFS="$(printf '\t')" read -r name repo version ref; do
+      case "$name" in
+        ebpfsentinel|ebpfsentinel-enterprise|anomstream)
+          git clone "https://github.com/${repo}.git" "ceremony/${name}"
+          git -C "ceremony/${name}" checkout --detach "$ref" ;;
+      esac
+    done
+(cd ceremony/ebpfsentinel-enterprise && cargo build --locked --release -p ebpfsentinel-license)
+sha256sum ceremony/ebpfsentinel-enterprise/target/release/ebpfsentinel-license
+```
+
+The enterprise repository is private, so the clone uses the release owner's
+own read access. Carry the binary to the offline machine, check the checksum
+there against the one printed here, and write both into the ceremony record
+with the three commits. It is built from the commits the first release then
+builds, so the tool that made the keys and the one that ship are the same
+source.
+
+Every later ceremony takes the binary from a published enterprise tarball,
+after checking `enterprise-SHA256SUMS` with `cosign verify-blob` as
+[`RELEASES.md`](RELEASES.md#steps) step 7 does.
+
 ## Generating the release signing pair
 
 Run this **offline**, on a machine that does not have the private keys of any
-other role, using the `ebpfsentinel-license` tool from an enterprise release:
+other role, using the `ebpfsentinel-license` tool (see
+[Where the tool comes from](#where-the-tool-comes-from)):
 
 ```bash
 ebpfsentinel-license keygen \
@@ -44,8 +81,10 @@ Then:
 
 1. Store the two `.key` files in the org's secret manager (and an offline
    backup). They never touch a developer laptop's working tree.
-2. Load them as repository secrets `RELEASE_SIGNING_KEY_ED25519` and
-   `RELEASE_SIGNING_KEY_MLDSA` (file *contents*).
+2. Load them as secrets `RELEASE_SIGNING_KEY_ED25519` and
+   `RELEASE_SIGNING_KEY_MLDSA` (file *contents*) of the `release-signing`
+   environment, never at repository level
+   ([`REPO-HARDENING.md`](REPO-HARDENING.md#3-environment-approval-on-every-id-token-write-job)).
 3. Commit the two `.pub` files to `policy/keys/` in this repo. They are public
    by design - that is how customers get them.
 
@@ -230,7 +269,7 @@ Rotate on a fixed schedule (yearly) and immediately on suspected compromise.
    verifiable. The next enterprise build compiles the dated pair in beside the
    current one, so an agent already released keeps verifying the manifests
    issued for it.
-2. Swap the repository secrets, replace the current `.pub` files, commit.
+2. Swap the `release-signing` environment secrets, replace the current `.pub` files, commit.
 3. Re-issue the measurements manifest for every release still under support,
    so supported releases verify under the current key.
 4. Announce the change in `policy/cosign-public.md` and in the release notes.

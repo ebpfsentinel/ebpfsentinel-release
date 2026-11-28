@@ -123,7 +123,15 @@ them changed. The manifest is what states which versions belong together, and
    release. Use it to prove a manifest builds before the version numbers become
    permanent.
 
-4. **Review the draft and publish it.**
+4. **Review the draft and publish it** as the latest release:
+   `gh release edit v<version> --draft=false --latest`. The product release
+   is the only one ever marked latest, because `releases/latest/download/`
+   serves its demo lab and compose file: `cut-release` run with `draft`
+   unchecked publishes with `--latest`, and the measurements and revocation
+   releases are created with `--latest=false`, so issuing them afterwards
+   never moves the pointer. `scripts/guard.sh` fails on any `gh release
+   create` in a workflow or script that does not say `--latest` one way or
+   the other.
 
 5. **Issue the measurements.** Run `issue-measurements` with the same version.
    It reads the manifest and produces one signed release containing:
@@ -192,15 +200,27 @@ set.
 
 ## One-time prerequisites
 
-| What | Where | Why |
-|---|---|---|
-| `SIBLING_READ_TOKEN` | repository secret here | a fine-grained PAT with `contents: read` on the five component repositories. `GITHUB_TOKEN` cannot read another repository, and enterprise and dashboard are private. The same name and the same token are used by every other repository that reads a private sibling. |
-| GHCR package access | each package's settings | add `ebpfsentinel-release` under *Manage Actions access* with the **Write** role, for every image and chart. That is what lets this repository's `GITHUB_TOKEN` push them. |
-| `crates-io` environment | repository environments here | holds `CARGO_REGISTRY_TOKEN` for the anomstream publish, and is where a required-reviewer gate goes if you want one. A publish cannot be undone, only yanked. |
-| GitHub Pages on `gh-pages` | this repository's Pages settings | serves the apt and dnf trees. The branch is created by the first `publish-package-repository` run; Pages has to be pointed at it once, or the indexes exist and nothing can fetch them. |
-| `REPOSITORY_SIGNING_KEY` + `REPOSITORY_SIGNING_PASSPHRASE` | repository secrets here | the OpenPGP key that signs the apt and dnf indexes. apt and dnf cannot read a cosign bundle, so an index needs this and nothing else does ([`KEY-MANAGEMENT.md`](KEY-MANAGEMENT.md)). |
-| `REPOSITORY_SIGNING_FINGERPRINT` | repository **variable** here | the fingerprint `publish-package-repository` asserts the imported key against, so a swapped secret fails the run instead of publishing an index every installed host refuses. |
-| `TELEMETRY_ENDPOINT` | repository **variable** here | where the agent's anonymous heartbeat goes. Reaches `cargo` as `EBPFSENTINEL_TELEMETRY_ENDPOINT` in the binaries job and as the `TELEMETRY_ENDPOINT` build argument for the two agent images. |
+This table names every secret, variable and environment a workflow here
+reads, and nothing else. `scripts/guard.sh` fails when a workflow reads one
+the table does not list, when the table lists one no workflow reads, or when
+the *Read by* column disagrees with the workflows. `GITHUB_TOKEN` is not in
+it: GitHub mints it for every run. The two settings at the bottom are not
+read by name, but a release fails without them.
+
+| Name | Kind | Read by | What for | Who sets it |
+|---|---|---|---|---|
+| `SIBLING_READ_TOKEN` | secret | `build-anomstream.yml`, `build-dashboard.yml`, `build-ebpf.yml`, `build-ebpfsentinel.yml`, `build-enterprise.yml`, `build-operator.yml`, `cut-release.yml` | checks out the component repositories at the pinned commits. A fine-grained PAT with `contents: read` on the five component repositories: `GITHUB_TOKEN` cannot read another repository, and enterprise and dashboard are private. The same name and the same token are used by every other repository that reads a private sibling. Repository level, not in an environment ([`REPO-HARDENING.md`](REPO-HARDENING.md#3-environment-approval-on-every-id-token-write-job)). | release owner, repository settings |
+| `release-signing` | environment | `issue-measurements.yml`, `issue-revocations.yml` | releases the release signing keys only to a run a release owner approved, from `main` or a `v*` tag, after the wait timer. Settings in [`REPO-HARDENING.md`](REPO-HARDENING.md#3-environment-approval-on-every-id-token-write-job). | release owner, repository environments |
+| `RELEASE_SIGNING_KEY_ED25519` | environment secret (`release-signing`) | `issue-measurements.yml`, `issue-revocations.yml` | the Ed25519 half of the release signing pair, file content: dual-signs `measurements.signed` and the revocation list. Never at repository level. | release owner, after the key ceremony ([`KEY-MANAGEMENT.md`](KEY-MANAGEMENT.md#generating-the-release-signing-pair)) |
+| `RELEASE_SIGNING_KEY_MLDSA` | environment secret (`release-signing`) | `issue-measurements.yml`, `issue-revocations.yml` | the ML-DSA-65 half of the same pair, file content. | release owner, after the key ceremony |
+| `crates-io` | environment | `build-anomstream.yml` | gates the anomstream publish, and is where a required-reviewer gate goes if you want one. A publish cannot be undone, only yanked. | release owner, repository environments |
+| `CARGO_REGISTRY_TOKEN` | environment secret (`crates-io`) | `build-anomstream.yml`, `cut-release.yml` | the crates.io token the anomstream publish uses. `cut-release` passes the repository copy through when one exists; the environment's copy takes precedence. | release owner, from a crates.io account owning the crate |
+| `REPOSITORY_SIGNING_KEY` | secret | `publish-package-repository.yml` | the OpenPGP key that signs the apt and dnf indexes. apt and dnf cannot read a cosign bundle, so an index needs this and nothing else does ([`KEY-MANAGEMENT.md`](KEY-MANAGEMENT.md)). | release owner, after the key ceremony |
+| `REPOSITORY_SIGNING_PASSPHRASE` | secret | `publish-package-repository.yml` | the passphrase of that key. | release owner, after the key ceremony |
+| `REPOSITORY_SIGNING_FINGERPRINT` | variable | `publish-package-repository.yml` | the fingerprint the imported key is asserted against, so a swapped secret fails the run instead of publishing an index every installed host refuses. | release owner, after the key ceremony |
+| `TELEMETRY_ENDPOINT` | variable | `build-ebpfsentinel.yml`, `build-enterprise.yml`, `cut-release.yml` | where the agent's anonymous heartbeat goes. Reaches `cargo` as `EBPFSENTINEL_TELEMETRY_ENDPOINT` in the binaries job and as the `TELEMETRY_ENDPOINT` build argument for the two agent images. `cut-release` refuses any run but a dry run while it is empty. | release owner, once the heartbeat collector answers |
+| GHCR package access | package setting | every build pushing an image or chart | add `ebpfsentinel-release` under *Manage Actions access* with the **Write** role, for every image and chart. That is what lets this repository's `GITHUB_TOKEN` push them and their signatures. | organisation owner, each package's settings |
+| GitHub Pages on `gh-pages` | repository setting | `publish-package-repository.yml` | serves the apt and dnf trees. The branch is created by the first `publish-package-repository` run; Pages has to be pointed at it once, or the indexes exist and nothing can fetch them. | release owner, this repository's Pages settings |
 
 `TELEMETRY_ENDPOINT` is a variable rather than a secret, deliberately. It is
 compiled into the agent with `option_env!`, so it is a string in a shipped
@@ -209,12 +229,13 @@ log would be confidence nobody has earned. What the build-time injection buys
 is that the sources name no host, so a fork or a community build reports
 nowhere.
 
-Leaving it unset is safe and is the right thing outside a real release: the
-value arrives empty, an empty endpoint is refused at boot, and the agent says
-so once at `debug` and starts nothing. Only the two agent images take it - the
-warden brokers eBPF loads and sends no heartbeat, so its Dockerfile declares no
-such argument. A component repository's own `docker.yml` never sets it either,
-which is why a pull-request image is inert.
+Outside a release the value is empty and that is safe: an empty endpoint is
+refused at boot, and the agent says so once at `debug` and starts nothing. A
+release is the one place it must not be empty, so `cut-release` refuses to
+start anything but a dry run without it. Only the two agent images take it -
+the warden brokers eBPF loads and sends no heartbeat, so its Dockerfile
+declares no such argument. A component repository's own `docker.yml` never
+sets it either, which is why a pull-request image is inert.
 
 ## What a component repository still owns
 
