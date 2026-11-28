@@ -80,6 +80,12 @@ jobs:
           path: src
           token: ${{ secrets.SIBLING_READ_TOKEN }}
 
+      # The workspace and the web bundle carry the 0.0.0-dev placeholder like
+      # every other tree, so the source is stamped before the image is built.
+      - uses: ./src/.github/actions/stamp-version
+        with:
+          version: ${{ inputs.version }}
+
       # This repository, for the release signing public keys the dashboard
       # compiles in to verify a signed measurements manifest. Fails closed: a
       # dashboard without them refuses every manifest it is pointed at.
@@ -131,6 +137,57 @@ jobs:
             org.opencontainers.image.licenses=${{ env.LICENSE }}
             org.opencontainers.image.source=https://github.com/${{ env.COMPONENT_REPO }}
             org.opencontainers.image.revision=${{ inputs.ref }}
+
+      # The image a customer runs carries no standalone mode. Before anything
+      # is pushed, the amd64 image is built once into the local daemon (the
+      # multi-arch build below reuses its layers) and asked for the mode by the
+      # config file, the flag and the environment: each must exit 1 with the
+      # refusal the binary prints, rather than serve the fixture API with no
+      # sign-in.
+      - name: Build the image to check
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        env:
+          DOCKER_BUILD_SUMMARY: false
+        with:
+          context: src
+          platforms: linux/amd64
+          push: false
+          load: true
+          tags: dashboard-release:check
+          provenance: false
+          sbom: false
+          build-args: |
+            AGENT_REPO=${{ env.AGENT_REPO_URL }}
+            AGENT_REF=${{ inputs.oss-ref }}
+            ENTERPRISE_REF=${{ inputs.enterprise-ref }}
+            RELEASE_SIGNING_KEYS=${{ steps.release-keys.outputs.pairs }}
+          secrets: |
+            sibling_read_token=${{ secrets.SIBLING_READ_TOKEN }}
+
+      - name: Prove the image refuses the standalone mode
+        run: |
+          set -u
+          config=/app/config/examples/dashboard-standalone-docker.yaml
+          # The shipped example sets `server.standalone`, so the config check
+          # answers before the flag or the environment is read; both refusals
+          # name the mode the build lacks.
+          refusal='this build carries no standalone mode|standalone mode is not compiled into this build'
+          refused() {
+            local out status
+            out=$(timeout 30 docker run --rm "$@" 2>&1) && status=0 || status=$?
+            echo "$out"
+            if [ "$status" -ne 1 ]; then
+              echo "::error::expected exit 1 from the standalone refusal, got ${status} ($*)"
+              exit 1
+            fi
+            if ! printf '%s\n' "$out" | grep -qE "$refusal"; then
+              echo "::error::the image exited without the standalone refusal ($*)"
+              exit 1
+            fi
+          }
+          refused dashboard-release:check --config "$config"
+          refused dashboard-release:check --config "$config" --standalone
+          refused -e EBPFSENTINEL_STANDALONE=1 dashboard-release:check --config "$config"
 
       - name: Build and push
         id: build
