@@ -37,6 +37,7 @@ Operational workflows run from here, not from product repos:
 | [`.github/workflows/publish-package-repository.yml`](.github/workflows/publish-package-repository.yml) | rebuild and publish the signed apt and dnf repositories over the release's packages ([`docs/PACKAGE-REPOSITORY.md`](docs/PACKAGE-REPOSITORY.md)) |
 | [`.github/workflows/acceptance.yml`](.github/workflows/acceptance.yml) | prove tamper is rejected at every layer |
 | [`.github/workflows/guard.yml`](.github/workflows/guard.yml) | fail the PR when a repo invariant drifts ([`scripts/guard.sh`](scripts/guard.sh)) |
+| [`.github/workflows/surfaces.yml`](.github/workflows/surfaces.yml) | fail when a value of a published chart is read by no template, set by no values.yaml or named by no docs page ([`scripts/audit-chart-values.py`](scripts/audit-chart-values.py), judgements in [`policy/chart-values.toml`](policy/chart-values.toml)) |
 
 The signing workflows have exactly one authorized caller, this repository, and
 are called by the build workflows above. They keep their full remote form even

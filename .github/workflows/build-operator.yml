@@ -26,10 +26,6 @@ on:
         required: false
         default: true
         type: boolean
-    outputs:
-      bundle-artifact:
-        description: "Artifact holding the release assets"
-        value: operator-bundle
 
 permissions: {}
 

@@ -61,30 +61,5 @@ licenses_allow_superset = [
 # not an exception, it is a policy change nobody agreed to.
 #
 # rule ∈ { advisories_ignore, allow_git, license }.
-[[require.exceptions]]
-workspace = "ebpfsentinel-operator"
-rule = "advisories_ignore"
-value = "RUSTSEC-2026-0097"
-reason = "rand custom-logger soundness, transitive via kube/reqwest/k8s-openapi; the operator never installs a custom rand logger, so the affected path is unreachable"
-expires = "2027-04-30"
-
-[[require.exceptions]]
-workspace = "ebpfsentinel-operator"
-rule = "advisories_ignore"
-value = "RUSTSEC-2025-0012"
-reason = "backoff unmaintained, transitive via the kube 0.98 ecosystem; resolves on the next kube major bump"
-expires = "2027-04-30"
-
-[[require.exceptions]]
-workspace = "ebpfsentinel-operator"
-rule = "advisories_ignore"
-value = "RUSTSEC-2024-0384"
-reason = "instant unmaintained, transitive via the kube 0.98 ecosystem; resolves on the next kube major bump"
-expires = "2027-04-30"
-
-[[require.exceptions]]
-workspace = "ebpfsentinel-operator"
-rule = "advisories_ignore"
-value = "RUSTSEC-2025-0134"
-reason = "rustls-pemfile unmaintained, transitive via the kube 0.98 ecosystem; resolves on the next kube major bump"
-expires = "2027-04-30"
+#
+# None is granted today.

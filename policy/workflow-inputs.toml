@@ -1,0 +1,8 @@
+# Names of a reusable workflow's interface (inputs, secrets, outputs) that no
+# caller in this repository passes or reads, each judged. Read by
+# scripts/audit-workflow-inputs.py.
+
+gap_ceiling = 0
+
+[surfaces."sign-blob.yml input pattern"]
+reason = "every caller here signs its whole artifact through the default `*`; the workflow validates and expands the input on every run, and a caller signing part of an artifact passes it"

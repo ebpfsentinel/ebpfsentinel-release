@@ -29,10 +29,6 @@ on:
         required: false
         default: true
         type: boolean
-    outputs:
-      bundle-artifact:
-        description: "Artifact holding the release tarballs"
-        value: ebpfsentinel-bundle
 
 permissions: {}
 

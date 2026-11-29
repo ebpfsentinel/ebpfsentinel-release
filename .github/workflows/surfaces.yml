@@ -1,0 +1,89 @@
+# Surface gates that read the sibling repositories this one releases.
+#
+# The charts cut-release.yml packages live in the component repositories and
+# the pages describing them in the docs repository, so the check runs against
+# their main branches, checked out beside this one in the layout the script
+# expects.
+name: surfaces
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    # A chart value added upstream is caught within a day even when nothing
+    # changes here.
+    - cron: "17 5 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  chart-values:
+    name: Every chart value and workflow input accounted for
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      # Without the secret the private checkouts fail with `Input required
+      # and not supplied: token`, naming neither the secret nor the repository.
+      - name: Refuse to run without the token the sibling checkouts need
+        env:
+          SIBLING_READ_TOKEN: ${{ secrets.SIBLING_READ_TOKEN }}
+        run: |
+          if [[ -z "${SIBLING_READ_TOKEN}" ]]; then
+            echo "::error::SIBLING_READ_TOKEN is not configured, so ebpfsentinel/ebpfsentinel-enterprise, ebpfsentinel/ebpfsentinel-operator, ebpfsentinel/ebpfsentinel-dashboard and ebpfsentinel/ebpfsentinel-docs cannot be checked out. Add a repository secret holding the token with read access to the contents of every private sibling."
+            exit 1
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: ebpfsentinel-release
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ebpfsentinel/ebpfsentinel
+          path: ebpfsentinel
+          token: ${{ secrets.SIBLING_READ_TOKEN || github.token }}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ebpfsentinel/ebpfsentinel-enterprise
+          path: ebpfsentinel-enterprise
+          token: ${{ secrets.SIBLING_READ_TOKEN }}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ebpfsentinel/ebpfsentinel-operator
+          path: ebpfsentinel-operator
+          token: ${{ secrets.SIBLING_READ_TOKEN }}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ebpfsentinel/ebpfsentinel-dashboard
+          path: ebpfsentinel-dashboard
+          token: ${{ secrets.SIBLING_READ_TOKEN }}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ebpfsentinel/anomstream
+          path: anomstream
+          token: ${{ secrets.SIBLING_READ_TOKEN || github.token }}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ebpfsentinel/ebpfsentinel-docs
+          path: ebpfsentinel-docs
+          token: ${{ secrets.SIBLING_READ_TOKEN }}
+
+      - name: Install PyYAML
+        working-directory: ebpfsentinel-release
+        run: python3 -m pip install --quiet --require-hashes -r scripts/requirements.txt
+
+      # Every value of the four charts is read by a template and named by a
+      # docs page, or judged in policy/chart-values.toml; a value read but not
+      # set, or a docs `--set` naming no value, fails outright.
+      - name: Every chart value is read and documented, or judged
+        working-directory: ebpfsentinel-release
+        run: python3 scripts/audit-chart-values.py
+
+      # A workflow here written for the product repositories to call counts
+      # their calls: security-scan.yml's inputs are passed by each one's
+      # security-policy.yml, and a sibling missing from the checkout fails.
+      - name: Every reusable workflow input is passed and read, or judged
+        working-directory: ebpfsentinel-release
+        run: python3 scripts/audit-workflow-inputs.py

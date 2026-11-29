@@ -1,4 +1,4 @@
-# Centralized code-security scan, called by every product repo.
+# Centralized code-security scan, for every product repo to call.
 #
 # The point is not that each repo runs a scanner - they already can. The point
 # is that the *policy* lives in one place: a repo cannot weaken its dependency

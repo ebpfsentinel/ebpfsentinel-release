@@ -114,6 +114,23 @@ def main() -> int:
                     f"[licenses] allow contains {lic!r}, which is not in the approved superset"
                 )
 
+    # A grant this workspace no longer uses is a claim that it needs one: it
+    # reads as an exception still in force and would silently cover the same
+    # value if it came back. Removed here, not left to expire.
+    used = {
+        "advisories_ignore": {
+            e if isinstance(e, str) else str(e.get("id", e)) for e in ignored
+        },
+        "allow_git": set(sources.get("allow-git", [])),
+        "license": set(cfg.get("licenses", {}).get("allow", [])),
+    }
+    for (grant_ws, rule, value) in sorted(granted):
+        if grant_ws == ws and value not in used.get(rule, set()):
+            violations.append(
+                f"{args.baseline.name} grants {ws} {rule} {value!r}, which {args.deny} no longer uses: "
+                "remove the exception"
+            )
+
     if violations:
         print(f"deny-policy: {args.deny} violates the central floor ({ws})")
         for v in violations:

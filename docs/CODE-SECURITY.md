@@ -36,11 +36,15 @@ to enable silently on a repo that just became public.
 
 ## Adopting it
 
-In each product repo:
+Each product repository (ebpfsentinel, -enterprise, -operator, -dashboard,
+anomstream) calls it from `.github/workflows/security-policy.yml`, every input
+written out; the two public ones turn CodeQL and Scorecard on, none publishes.
+`scripts/audit-workflow-inputs.py`, run by `surfaces.yml` against their main
+branches, fails when an input stops being passed. The shape:
 
 ```yaml
-# .github/workflows/security.yml
-name: security
+# .github/workflows/security-policy.yml
+name: security-policy
 on:
   pull_request:
   push:
@@ -93,6 +97,8 @@ An advisory that genuinely does not apply, or an unmaintained transitive crate
 waiting on an upstream bump, is granted in `[[require.exceptions]]` - in *this*
 repo, with a `reason` and a mandatory `expires`:
 
+None is granted today. The shape, for when one is needed:
+
 ```toml
 [[require.exceptions]]
 workspace = "ebpfsentinel-operator"
@@ -102,7 +108,10 @@ reason = "backoff unmaintained, transitive via the kube 0.98 ecosystem; resolves
 expires = "2027-04-30"
 ```
 
-Two properties are deliberate. **Expiry is enforced** - past the date the grant
+Three properties are deliberate. **A grant the workspace no longer uses fails** -
+it reads as an exception still in force and would quietly cover the same
+advisory if it came back, so it is removed rather than left to expire.
+**Expiry is enforced** - past the date the grant
 stops applying and the workspace fails again, so a temporary waiver cannot
 become permanent by inattention. And **granted exceptions are printed on every
 successful run**, because a green check that hides what it waived is how an

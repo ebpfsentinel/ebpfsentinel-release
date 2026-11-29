@@ -1,0 +1,117 @@
+# Values of the four published charts that no docs page about the charts
+# names (or no template reads), each judged. Read by scripts/audit-chart-values.py.
+# A gap is a value a reader of the docs cannot learn exists; it closes when a
+# deployment page of ebpfsentinel-docs names it.
+
+gap_ceiling = 0
+
+[surfaces."ebpfsentinel commonAnnotations"]
+reason = "passed into the rendered object as written, so its meaning is the Kubernetes field of the same name; values.yaml comments it"
+
+[surfaces."ebpfsentinel commonLabels"]
+reason = "passed into the rendered object as written, so its meaning is the Kubernetes field of the same name; values.yaml comments it"
+
+[surfaces."ebpfsentinel daemonset.affinity"]
+reason = "passed into the rendered object as written, so its meaning is the Kubernetes field of the same name; values.yaml comments it"
+
+[surfaces."ebpfsentinel daemonset.extraContainers"]
+reason = "passed into the rendered object as written, so its meaning is the Kubernetes field of the same name; values.yaml comments it"
+
+[surfaces."ebpfsentinel daemonset.extraVolumeMounts"]
+reason = "passed into the rendered object as written, so its meaning is the Kubernetes field of the same name; values.yaml comments it"
+
+[surfaces."ebpfsentinel daemonset.initContainers"]
+reason = "passed into the rendered object as written, so its meaning is the Kubernetes field of the same name; values.yaml comments it"
+
+[surfaces."ebpfsentinel daemonset.podAnnotations"]
+reason = "passed into the rendered object as written, so its meaning is the Kubernetes field of the same name; values.yaml comments it"
+
+[surfaces."ebpfsentinel daemonset.priorityClassName"]
+reason = "passed into the rendered object as written, so its meaning is the Kubernetes field of the same name; values.yaml comments it"
+
+[surfaces."ebpfsentinel daemonset.revisionHistoryLimit"]
+reason = "passed into the rendered object as written, so its meaning is the Kubernetes field of the same name; values.yaml comments it"
+
+[surfaces."ebpfsentinel fullnameOverride"]
+reason = "the Helm naming override every chart carries: replaces the whole object name prefix, a meaning Helm defines"
+
+[surfaces."ebpfsentinel nameOverride"]
+reason = "the Helm naming override every chart carries: replaces the chart name in object names, a meaning Helm defines"
+
+[surfaces."ebpfsentinel-dashboard extraEnv"]
+reason = "passed into the rendered object as written, so its meaning is the Kubernetes field of the same name; values.yaml comments it"
+
+[surfaces."ebpfsentinel-dashboard fullnameOverride"]
+reason = "the Helm naming override every chart carries: replaces the whole object name prefix, a meaning Helm defines"
+
+[surfaces."ebpfsentinel-dashboard nameOverride"]
+reason = "the Helm naming override every chart carries: replaces the chart name in object names, a meaning Helm defines"
+
+[surfaces."ebpfsentinel-dashboard resources.limits.cpu"]
+reason = "passed into the rendered object as written, so its meaning is the Kubernetes field of the same name; values.yaml comments it"
+
+[surfaces."ebpfsentinel-dashboard resources.limits.memory"]
+reason = "passed into the rendered object as written, so its meaning is the Kubernetes field of the same name; values.yaml comments it"
+
+[surfaces."ebpfsentinel-dashboard resources.requests.cpu"]
+reason = "passed into the rendered object as written, so its meaning is the Kubernetes field of the same name; values.yaml comments it"
+
+[surfaces."ebpfsentinel-dashboard resources.requests.memory"]
+reason = "passed into the rendered object as written, so its meaning is the Kubernetes field of the same name; values.yaml comments it"
+
+[surfaces."ebpfsentinel-dashboard tolerations"]
+reason = "passed into the rendered object as written, so its meaning is the Kubernetes field of the same name; values.yaml comments it"
+
+[surfaces."ebpfsentinel-enterprise commonAnnotations"]
+reason = "passed into the rendered object as written, so its meaning is the Kubernetes field of the same name; values.yaml comments it"
+
+[surfaces."ebpfsentinel-enterprise commonLabels"]
+reason = "passed into the rendered object as written, so its meaning is the Kubernetes field of the same name; values.yaml comments it"
+
+[surfaces."ebpfsentinel-enterprise daemonset.affinity"]
+reason = "passed into the rendered object as written, so its meaning is the Kubernetes field of the same name; values.yaml comments it"
+
+[surfaces."ebpfsentinel-enterprise daemonset.extraContainers"]
+reason = "passed into the rendered object as written, so its meaning is the Kubernetes field of the same name; values.yaml comments it"
+
+[surfaces."ebpfsentinel-enterprise daemonset.extraVolumeMounts"]
+reason = "passed into the rendered object as written, so its meaning is the Kubernetes field of the same name; values.yaml comments it"
+
+[surfaces."ebpfsentinel-enterprise daemonset.initContainers"]
+reason = "passed into the rendered object as written, so its meaning is the Kubernetes field of the same name; values.yaml comments it"
+
+[surfaces."ebpfsentinel-enterprise daemonset.podAnnotations"]
+reason = "passed into the rendered object as written, so its meaning is the Kubernetes field of the same name; values.yaml comments it"
+
+[surfaces."ebpfsentinel-enterprise daemonset.priorityClassName"]
+reason = "passed into the rendered object as written, so its meaning is the Kubernetes field of the same name; values.yaml comments it"
+
+[surfaces."ebpfsentinel-enterprise daemonset.revisionHistoryLimit"]
+reason = "passed into the rendered object as written, so its meaning is the Kubernetes field of the same name; values.yaml comments it"
+
+[surfaces."ebpfsentinel-enterprise fullnameOverride"]
+reason = "the Helm naming override every chart carries: replaces the whole object name prefix, a meaning Helm defines"
+
+[surfaces."ebpfsentinel-enterprise nameOverride"]
+reason = "the Helm naming override every chart carries: replaces the chart name in object names, a meaning Helm defines"
+
+[surfaces."ebpfsentinel-operator fullnameOverride"]
+reason = "the Helm naming override every chart carries: replaces the whole object name prefix, a meaning Helm defines"
+
+[surfaces."ebpfsentinel-operator nameOverride"]
+reason = "the Helm naming override every chart carries: replaces the chart name in object names, a meaning Helm defines"
+
+[surfaces."ebpfsentinel-operator resources.limits.cpu"]
+reason = "passed into the rendered object as written, so its meaning is the Kubernetes field of the same name; values.yaml comments it"
+
+[surfaces."ebpfsentinel-operator resources.limits.memory"]
+reason = "passed into the rendered object as written, so its meaning is the Kubernetes field of the same name; values.yaml comments it"
+
+[surfaces."ebpfsentinel-operator resources.requests.cpu"]
+reason = "passed into the rendered object as written, so its meaning is the Kubernetes field of the same name; values.yaml comments it"
+
+[surfaces."ebpfsentinel-operator resources.requests.memory"]
+reason = "passed into the rendered object as written, so its meaning is the Kubernetes field of the same name; values.yaml comments it"
+
+[surfaces."ebpfsentinel-operator tolerations"]
+reason = "passed into the rendered object as written, so its meaning is the Kubernetes field of the same name; values.yaml comments it"

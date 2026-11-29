@@ -629,6 +629,74 @@ print(f"  PASS: {len(used)} secret(s), variable(s) and environment(s), each list
 PY4
 [ $? -eq 0 ] || fail=1
 
+echo "[17] release notes never ask for the AppArmor user-namespace restriction"
+python3 - <<'PY5'
+import glob, re, sys
+
+# The agent self-unshares a user namespace; with the restriction on (=1) it
+# cannot, so the only value a release note may present is 0.
+WRONG = re.compile(r"apparmor_restrict_unprivileged_userns\s*=\s*1\b")
+if not WRONG.search("requires kernel.apparmor_restrict_unprivileged_userns = 1") or WRONG.search(
+        "requires kernel.apparmor_restrict_unprivileged_userns=0"):
+    print("  FAIL: the sysctl check does not tell 1 from 0")
+    sys.exit(1)
+problems = []
+for path in sorted(glob.glob("releases/*.yaml") + glob.glob("changelogs/*.md") + glob.glob("docs/*.md")):
+    for n, line in enumerate(open(path, encoding="utf-8"), 1):
+        if WRONG.search(line):
+            problems.append(f"{path}:{n} presents kernel.apparmor_restrict_unprivileged_userns=1, "
+                            "which stops the agent's user namespace; the requirement is 0 "
+                            "or the shipped AppArmor profile")
+if problems:
+    for p in problems:
+        print("  FAIL:", p)
+    sys.exit(1)
+print("  PASS: no release note asks for the restriction the agent cannot run under")
+PY5
+[ $? -eq 0 ] || fail=1
+
+echo "[18] every released image is claimed by every admission rule, by tag and by digest"
+if python3 scripts/audit-admission.py; then
+  ok "admission rules claim every reference form of every released image"
+else
+  bad "an admission rule lets a reference form of a released image through unverified"
+fi
+
+echo "[19] the enterprise images are signed only once their executables match the tarball"
+python3 - <<'PY6'
+import sys, yaml
+jobs = yaml.safe_load(open(".github/workflows/build-enterprise.yml"))["jobs"]
+problems = []
+compare = jobs.get("compare-image-binaries")
+if not compare:
+    problems.append("build-enterprise.yml has no compare-image-binaries job")
+else:
+    script = "\n".join(str(s.get("run", "")) for s in compare.get("steps") or [])
+    for binary in ("ebpfsentinel-enterprise-agent", "ebpfsentinel-license", "enterprise-warden"):
+        if f" {binary}" not in script:
+            problems.append(f"compare-image-binaries does not compare {binary}")
+    if set((compare.get("strategy") or {}).get("matrix", {}).get("arch") or []) != {"amd64", "arm64"}:
+        problems.append("compare-image-binaries does not run for both architectures")
+    if "build-release" not in (compare.get("needs") or []):
+        problems.append("compare-image-binaries does not wait for the tarballs")
+for job in ("sign", "sign-warden"):
+    if "compare-image-binaries" not in (jobs.get(job, {}).get("needs") or []):
+        problems.append(f"job {job} signs an image without waiting for compare-image-binaries")
+if problems:
+    for p in problems:
+        print("  FAIL:", p)
+    sys.exit(1)
+print("  PASS: three executables compared per architecture before either image is signed")
+PY6
+[ $? -eq 0 ] || fail=1
+
+echo "[20] every call here names only what its reusable workflow declares (counted with the product repos in surfaces.yml)"
+if python3 scripts/audit-workflow-inputs.py --interface-only; then
+  ok "every name a caller here passes is declared, and every required one passed"
+else
+  bad "a reusable workflow's interface and its callers disagree"
+fi
+
 echo
 if [ "$fail" -eq 0 ]; then
   echo "guard: OK"
