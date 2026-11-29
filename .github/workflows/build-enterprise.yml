@@ -38,10 +38,6 @@ on:
         required: false
         default: true
         type: boolean
-    outputs:
-      bundle-artifact:
-        description: "Artifact holding the release tarballs"
-        value: enterprise-bundle
 
 permissions: {}
 
@@ -66,7 +62,11 @@ jobs:
   # which a Debian-based runner can supply - `ort` publishes prebuilt ONNX Runtime
   # for glibc only, and Debian packages a musl C compiler but no musl g++. The
   # Dockerfile already solves both on Alpine, so reusing it keeps one definition
-  # of the toolchain and makes the tarball and the image ship identical bytes.
+  # of the toolchain, and the image is built from the same stages with the same
+  # arguments. Two builds are two builds, though: `compare-image-binaries`
+  # below holds the image's executables to the tarball's byte for byte before
+  # anything is signed, because the measurements manifest records the tarball
+  # binaries alone and an agent run from the image hashes itself against it.
   build-release:
     name: Build ${{ inputs.version }} (${{ matrix.arch }})
     runs-on: ${{ matrix.runner }}
@@ -588,9 +588,73 @@ jobs:
           subject-digest: ${{ steps.manifests.outputs.warden_digest }}
           push-to-registry: true
 
+  # The measurements manifest hashes the binaries out of the tarballs only, and
+  # the enterprise agent verifies `/proc/self/exe` against it: an agent run from
+  # the image whose bytes differ from the tarball's falls back to the OSS
+  # licence, and the dashboard keeps it out of its pool. So the image is held
+  # to the tarball here, per architecture and per executable, and neither image
+  # is signed when one differs.
+  compare-image-binaries:
+    name: Image binaries match the tarball (${{ matrix.arch }})
+    needs: [build-release, create-manifest]
+    if: inputs.push
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: read
+    strategy:
+      matrix:
+        arch: [amd64, arm64]
+    steps:
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: enterprise-release-${{ matrix.arch }}
+          path: tarball
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # `docker create` never runs the container, so the arm64 image is read
+      # on an amd64 runner without emulation.
+      - name: Compare executables
+        env:
+          VERSION: ${{ inputs.version }}
+          ARCH: ${{ matrix.arch }}
+          AGENT_REF: ${{ needs.create-manifest.outputs.agent_image }}@${{ needs.create-manifest.outputs.agent_digest }}
+          WARDEN_REF: ${{ needs.create-manifest.outputs.warden_image }}@${{ needs.create-manifest.outputs.warden_digest }}
+        run: |
+          set -euo pipefail
+          staging="ebpfsentinel-enterprise-${VERSION}-linux-${ARCH}"
+          tar xzf "tarball/${staging}.tar.gz"
+          mismatch=0
+          compare() {
+            local ref="$1" binary="$2" id
+            docker pull --quiet --platform "linux/${ARCH}" "$ref" >/dev/null
+            id="$(docker create --platform "linux/${ARCH}" "$ref")"
+            docker cp "${id}:/usr/local/bin/${binary}" "image-${binary}"
+            docker rm "$id" >/dev/null
+            local want got
+            want="$(sha256sum "${staging}/${binary}" | cut -d' ' -f1)"
+            got="$(sha256sum "image-${binary}" | cut -d' ' -f1)"
+            if [ "$want" != "$got" ]; then
+              echo "::error::${binary} (${ARCH}): the image carries sha256:${got}, the tarball sha256:${want}; the measurements record the tarball's, so an agent run from this image would not verify"
+              mismatch=1
+            else
+              echo "${binary} (${ARCH}): sha256:${got} in both"
+            fi
+          }
+          compare "$AGENT_REF" ebpfsentinel-enterprise-agent
+          compare "$AGENT_REF" ebpfsentinel-license
+          compare "$WARDEN_REF" enterprise-warden
+          exit "$mismatch"
+
   sign:
     name: Sign agent image
-    needs: [create-manifest]
+    needs: [create-manifest, compare-image-binaries]
     permissions:
       id-token: write
       packages: write
@@ -602,7 +666,7 @@ jobs:
 
   sign-warden:
     name: Sign warden image
-    needs: [create-manifest]
+    needs: [create-manifest, compare-image-binaries]
     permissions:
       id-token: write
       packages: write
