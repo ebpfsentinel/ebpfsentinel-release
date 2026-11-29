@@ -36,7 +36,15 @@ Smoke-test that it rejects a tampered image:
 # A re-tagged / rebuilt image has an unsigned digest → admission denies it.
 kubectl run rogue --image ghcr.io/ebpfsentinel/ebpfsentinel:tampered
 # Error from server: ... failed to verify image ... no matching signatures
+
+# The same by digest, the form section 2 asks you to deploy with.
+kubectl run rogue-digest --image "ghcr.io/ebpfsentinel/ebpfsentinel@sha256:$(echo rogue | sha256sum | cut -d' ' -f1)"
+# Error from server: ... failed to verify image ...
 ```
+
+The policy claims every reference form - `name`, `name:tag`, `name@sha256:...`
+and `name:tag@sha256:...` - of every image in the release manifest; the
+release repository's guard fails when a rule lets one form through.
 
 > Already running the **Sigstore Policy Controller** instead of Kyverno? Use
 > [`policy/policy-controller-clusterimagepolicy.yaml`](../policy/policy-controller-clusterimagepolicy.yaml)

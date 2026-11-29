@@ -124,6 +124,26 @@ jobs:
           fi
           echo "PASS: unsigned in-scope image denied at admission"
 
+      # Customers are told to deploy by digest, and Kyverno matches a digest
+      # reference as `<repo>@<digest>` with the tag dropped: a rule claiming
+      # only `ebpfsentinel` and `ebpfsentinel:*` lets the bare agent
+      # repository through by digest. The digest names nothing in the
+      # registry, so admission has no signature to find and must refuse.
+      - name: Assert an unsigned digest of the agent repository is denied
+        run: |
+          digest="sha256:$(printf 'acceptance-rogue-%s' "$GITHUB_RUN_ID" | sha256sum | cut -d' ' -f1)"
+          n=0
+          for ref in "ghcr.io/${ORG}/ebpfsentinel@${digest}" \
+              "ghcr.io/${ORG}/ebpfsentinel:v1@${digest}"; do
+            n=$((n + 1))
+            if kubectl run "rogue-digest-${n}" --image "$ref" --restart=Never; then
+              echo "::error::${ref} was ADMITTED - the digest form escapes the policy"
+              kubectl delete pod "rogue-digest-${n}" --ignore-not-found
+              exit 1
+            fi
+            echo "PASS: ${ref} denied at admission"
+          done
+
       # The negative test alone is a weak guarantee: a policy that denies
       # everything passes it. This is the test that says the policies we publish
       # actually let a genuine release run - including that every attestation

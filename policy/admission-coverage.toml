@@ -1,0 +1,6 @@
+# Manifest of scripts/audit-admission.py: every image of the release manifests,
+# in every reference form (bare, tag, digest, tag with digest), matched by every
+# admission rule under policy/. A surface the scan does not cover takes one
+# table here, keyed "<image> <form> <file>:<rule>[<n>]", with exactly one of
+# `reason` or `gap`; the number of `gap` tables equals gap_ceiling.
+gap_ceiling = 0

@@ -47,6 +47,7 @@ spec:
         - imageReferences:
             - "ghcr.io/ebpfsentinel/ebpfsentinel"
             - "ghcr.io/ebpfsentinel/ebpfsentinel:*"
+            - "ghcr.io/ebpfsentinel/ebpfsentinel@*"
             - "ghcr.io/ebpfsentinel/ebpfsentinel-*"
           # The same references kyverno-verify-images.yaml matches, and they
           # must stay the same: a rule demanding attestations from images the
@@ -84,6 +85,7 @@ spec:
         - imageReferences:
             - "ghcr.io/ebpfsentinel/ebpfsentinel"
             - "ghcr.io/ebpfsentinel/ebpfsentinel:*"
+            - "ghcr.io/ebpfsentinel/ebpfsentinel@*"
             - "ghcr.io/ebpfsentinel/ebpfsentinel-*"
           mutateDigest: false
           verifyDigest: false

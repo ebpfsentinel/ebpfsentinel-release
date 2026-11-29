@@ -119,12 +119,23 @@ fi
 if [ -n "$ROGUE" ] && command -v kubectl >/dev/null 2>&1 && kubectl version >/dev/null 2>&1; then
   echo "[b] Kyverno admission layer"
   ns="acceptance-$$"; kubectl create namespace "$ns" >/dev/null 2>&1 || true
-  if kubectl -n "$ns" run rogue --image "$ROGUE" --restart=Never >/dev/null 2>&1; then
-    bad "unsigned image was admitted - Kyverno policy not enforcing"
-    kubectl -n "$ns" delete pod rogue >/dev/null 2>&1 || true
-  else
-    ok "unsigned image correctly denied at admission"
-  fi
+  # The rogue reference as given, then a digest no signature exists for on
+  # the bare agent repository, alone and behind a tag. Kyverno matches a
+  # digest reference as `<repo>@<digest>`, so a rule listing only `name` and
+  # `name:*` admits the last two unverified; customers deploy by digest.
+  rogue_digest="sha256:$(printf 'acceptance-rogue-%s' "$$" | sha256sum | cut -d' ' -f1)"
+  n=0
+  for ref in "$ROGUE" \
+      "ghcr.io/${ORG}/ebpfsentinel@${rogue_digest}" \
+      "ghcr.io/${ORG}/ebpfsentinel:v1@${rogue_digest}"; do
+    n=$((n + 1))
+    if kubectl -n "$ns" run "rogue-${n}" --image "$ref" --restart=Never >/dev/null 2>&1; then
+      bad "unsigned ${ref} was admitted - Kyverno policy not enforcing"
+      kubectl -n "$ns" delete pod "rogue-${n}" >/dev/null 2>&1 || true
+    else
+      ok "unsigned ${ref} correctly denied at admission"
+    fi
+  done
   kubectl delete namespace "$ns" >/dev/null 2>&1 || true
 else
   echo "[b] skipped - no --rogue image or no reachable cluster"

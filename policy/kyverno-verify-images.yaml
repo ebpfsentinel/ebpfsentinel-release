@@ -40,9 +40,16 @@ spec:
               kinds:
                 - Pod
       verifyImages:
+        # Kyverno matches a reference carrying a digest as `<repo>@<digest>`,
+        # tag dropped, so `ebpfsentinel:*` does not claim
+        # `ebpfsentinel@sha256:...` and the agent deployed by digest (what
+        # docs/CONSUMER-ENFORCEMENT.md asks for) would run unverified without
+        # the `@*` line. scripts/audit-admission.py fails when an image of the
+        # release manifest escapes a rule in any reference form.
         - imageReferences:
             - "ghcr.io/ebpfsentinel/ebpfsentinel"
             - "ghcr.io/ebpfsentinel/ebpfsentinel:*"
+            - "ghcr.io/ebpfsentinel/ebpfsentinel@*"
             - "ghcr.io/ebpfsentinel/ebpfsentinel-*"
           mutateDigest: true
           verifyDigest: true
