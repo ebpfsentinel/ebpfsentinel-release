@@ -439,6 +439,59 @@ jobs:
           done < metadata/images.tsv
           [ "$missing" -eq 0 ] || exit 1
 
+      # Nothing above checked a signature: an asset that exists and a tag that
+      # resolves say nothing about who signed them. A wrong subject, a renamed
+      # file or a missing .sig would otherwise surface only once the release is
+      # public and `latest`, when every customer's verify-blob, get/install.sh
+      # and admission rule refuses it at once. So the draft's assets and images
+      # are verified here with the customer's own command, policy/verify.sh,
+      # before the release exists.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: release
+          sparse-checkout: policy
+
+      - name: Install cosign
+        uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+
+      - name: Verify every checksum file and image as a customer will
+        env:
+          REL: ${{ inputs.release }}
+        run: |
+          set -euo pipefail
+          # One signed checksum file per bundle, each verified against the
+          # release identity, then every file it lists checked against it.
+          bundles=0
+          for dir in signatures/*-bundle-signatures; do
+            [ -d "$dir" ] || continue
+            bundles=$((bundles + 1))
+            sums="assets/$(basename "$dir" -bundle-signatures)-SHA256SUMS"
+            for f in "$sums" "${sums}.sig" "${sums}.crt"; do
+              if [ ! -s "$f" ]; then
+                echo "::error::${f} is missing: a customer could not verify this bundle"
+                exit 1
+              fi
+            done
+            bash release/policy/verify.sh sums "$sums" "${sums}.sig" "${sums}.crt"
+            (cd assets && sha256sum --strict -c "$(basename "$sums")")
+          done
+          # Every declared tarball is covered by a signed checksum file.
+          while IFS="$(printf '\t')" read -r _repo _version tarball _bin _arch; do
+            [ -z "$tarball" ] && continue
+            if ! awk -v f="$tarball" '$2 == f { found = 1 } END { exit !found }' assets/*-SHA256SUMS; then
+              echo "::error::${tarball} is in no signed checksum file"
+              exit 1
+            fi
+          done < metadata/binaries.tsv
+          # Every image this release names, by the digest the lock records.
+          images=0
+          while IFS="$(printf '\t')" read -r image digest; do
+            [ -z "$image" ] && continue
+            bash release/policy/verify.sh image "${image%:*}@${digest}"
+            images=$((images + 1))
+          done < "assets/images-${REL}.lock"
+          echo "verified ${bundles} checksum file(s) and ${images} image(s) before publishing"
+
       - name: Publish release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -93,6 +93,13 @@ jobs:
         with:
           path: release
 
+      # The licence pairs the dashboard compiles in to check an agent's signed
+      # licence must be the ones the key ceremony published, and only those.
+      # Fails while policy/keys holds no licence key, which is right for a
+      # release build.
+      - name: Refuse licence keys policy/keys does not publish
+        run: bash release/scripts/check-embedded-licence-keys.sh release/policy/keys src
+
       - name: Read the release signing keys
         id: release-keys
         # Assigned first: a substitution inside `echo` would hide its failure.

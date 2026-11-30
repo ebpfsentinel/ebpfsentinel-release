@@ -87,6 +87,18 @@ jobs:
           path: src
           token: ${{ secrets.SIBLING_READ_TOKEN }}
 
+      # This repository, for the licence public keys the key ceremony published.
+      # The operator refuses to start without a licence it verifies against the
+      # pairs it compiles in, so those pairs must be the published ones, and
+      # only those. Fails while policy/keys holds no licence key, which is
+      # right for a release build.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: release
+
+      - name: Refuse licence keys policy/keys does not publish
+        run: bash release/scripts/check-embedded-licence-keys.sh release/policy/keys src
+
       # The operator's crates carry the 0.0.0-dev placeholder like every other
       # workspace, and `--version` reads CARGO_PKG_VERSION, so the tree is
       # stamped before the image is built from it.

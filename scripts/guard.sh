@@ -697,6 +697,106 @@ else
   bad "a reusable workflow's interface and its callers disagree"
 fi
 
+echo "[21] every build that compiles a licence key in holds it to the key policy/keys publishes"
+# The enterprise agent, the dashboard and the operator embed the licence pairs
+# they trust. A release that ships one trusting a pair the ceremony did not
+# publish refuses every licence the issuer signs, so each build runs the check
+# before it compiles, and the check itself is exercised on fixtures here.
+if bash scripts/test-check-embedded-licence-keys.sh; then
+  ok "the check refuses a foreign key id and accepts the published one"
+else
+  bad "scripts/check-embedded-licence-keys.sh does not behave as its fixtures expect"
+fi
+python3 - <<'PY7'
+import sys, yaml
+# workflow -> jobs that compile a licence anchor from the checked-out tree
+EXPECTED = {
+    "build-enterprise.yml": ("build-release", "build-images"),
+    "build-dashboard.yml": ("build-and-push",),
+    "build-operator.yml": ("build-and-push",),
+}
+CALL = "scripts/check-embedded-licence-keys.sh release/policy/keys src"
+problems = []
+for workflow, names in EXPECTED.items():
+    jobs = yaml.safe_load(open(f".github/workflows/{workflow}"))["jobs"]
+    for name in names:
+        steps = (jobs.get(name) or {}).get("steps") or []
+        runs = [str(s.get("run", "")) for s in steps]
+        at = next((i for i, r in enumerate(runs) if CALL in r), None)
+        if at is None:
+            problems.append(f"{workflow} job {name} compiles licence keys without checking them against policy/keys")
+            continue
+        build = next((i for i, s in enumerate(steps)
+                      if "docker/build-push-action" in str(s.get("uses", ""))
+                      or "docker buildx build" in str(s.get("run", ""))
+                      or "cargo build" in str(s.get("run", ""))), None)
+        if build is not None and build < at:
+            problems.append(f"{workflow} job {name} builds before it checks the licence keys")
+if problems:
+    for p in problems:
+        print("  FAIL:", p)
+    sys.exit(1)
+print("  PASS: enterprise, dashboard and operator builds check their licence keys before building")
+PY7
+[ $? -eq 0 ] || fail=1
+
+echo "[22] cut-release verifies every signature with policy/verify.sh before the release exists"
+# A release published unverified is found wrong only once it is latest, by
+# every customer at once. The publish job runs the customer's own command on
+# each checksum file and image before `gh release create` or `--draft=false`.
+python3 - <<'PY8'
+import sys, yaml
+steps = yaml.safe_load(open(".github/workflows/cut-release.yml"))["jobs"]["publish"]["steps"]
+runs = [str(s.get("run", "")) for s in steps]
+def first(needle):
+    return next((i for i, r in enumerate(runs) if needle in r), None)
+problems = []
+sums, image = first("policy/verify.sh sums"), first("policy/verify.sh image")
+publish = first("gh release create")
+if sums is None:
+    problems.append("the publish job never runs policy/verify.sh sums")
+if image is None:
+    problems.append("the publish job never runs policy/verify.sh image")
+if publish is None:
+    problems.append("the publish job has no gh release create step")
+elif any(v is not None and v > publish for v in (sums, image)):
+    problems.append("policy/verify.sh runs after the release is created")
+if not any("sigstore/cosign-installer" in str(s.get("uses", "")) for s in steps[: publish or 0]):
+    problems.append("the publish job does not install cosign before it verifies")
+if sums is not None and "sha256sum --strict -c" not in runs[sums]:
+    problems.append("the checksum files are verified but the files they list are not checked")
+if problems:
+    for p in problems:
+        print("  FAIL:", p)
+    sys.exit(1)
+print("  PASS: checksum files, the files they list and every image verified before publishing")
+PY8
+[ $? -eq 0 ] || fail=1
+
+echo "[23] the release-signing environment admits exactly the refs sign-blob.yml signs from"
+python3 - <<'PY9'
+import re, sys
+problems = []
+blob = open(".github/workflows/sign-blob.yml").read()
+refs = set(re.findall(r'"\$CALLER_REF" != "(refs/[^"]+)"', blob))
+if refs != {"refs/heads/main"}:
+    problems.append(f"sign-blob.yml no longer refuses every caller ref but refs/heads/main (found {sorted(refs)}); update the two pages below with it")
+hardening = open("docs/REPO-HARDENING.md").read()
+section = hardening.split("Create an Environment named `release-signing`", 1)[-1].split("\n## ", 1)[0]
+rule = re.search(r"\*\*Deployment branches and tags\*\*: ([^.\n]*)", section)
+if not rule or not rule.group(1).startswith("`main` only"):
+    problems.append("docs/REPO-HARDENING.md does not restrict the release-signing environment to `main` only, yet sign-blob.yml signs from nothing else")
+row = next((l for l in open("docs/RELEASES.md") if l.startswith("| `release-signing` | environment")), "")
+if "from `main` only" not in row or re.search(r"\bv\*|tag", row.split("so a run from a tag", 1)[0]):
+    problems.append("docs/RELEASES.md does not say the release-signing environment releases its keys from `main` only")
+if problems:
+    for p in problems:
+        print("  FAIL:", p)
+    sys.exit(1)
+print("  PASS: release-signing is main only in both pages, as sign-blob.yml requires")
+PY9
+[ $? -eq 0 ] || fail=1
+
 echo
 if [ "$fail" -eq 0 ]; then
   echo "guard: OK"

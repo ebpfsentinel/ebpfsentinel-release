@@ -99,6 +99,13 @@ jobs:
         with:
           path: release
 
+      # The licence pairs the agent compiles in must be the ones the key
+      # ceremony published, and only those: an agent trusting another pair
+      # refuses every licence the issuer signs. Fails while policy/keys holds
+      # no licence key, which is right for a release build.
+      - name: Refuse licence keys policy/keys does not publish
+        run: bash release/scripts/check-embedded-licence-keys.sh release/policy/keys src
+
       # The agent repository at the commit the enterprise image builds on, for
       # one file: the seccomp profile. The enterprise tree carries its own copy
       # so its compose file works from an unpacked tarball, and that copy must
@@ -409,6 +416,14 @@ jobs:
         if: matrix.component == 'agent'
         with:
           path: release
+
+      # The licence pairs the agent compiles in must be the ones the key
+      # ceremony published, and only those: an agent trusting another pair
+      # refuses every licence the issuer signs. Fails while policy/keys holds
+      # no licence key, which is right for a release build.
+      - name: Refuse licence keys policy/keys does not publish
+        if: matrix.component == 'agent'
+        run: bash release/scripts/check-embedded-licence-keys.sh release/policy/keys src
 
       - name: Read the release signing keys
         id: release-keys

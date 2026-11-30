@@ -123,6 +123,16 @@ them changed. The manifest is what states which versions belong together, and
    release. Use it to prove a manifest builds before the version numbers become
    permanent.
 
+   Before it creates or publishes the release, the publish job verifies what
+   it is about to publish with the command a customer runs: `policy/verify.sh
+   sums` on every `<bundle>-SHA256SUMS` against its `.sig` and `.crt`, then
+   `sha256sum --strict -c` on the files each lists, a check that every tarball
+   the manifest declares is in a signed checksum file, and `policy/verify.sh
+   image` on every image at the digest `images-<version>.lock` records. A
+   wrong signing subject, a renamed file or a missing signature fails the run
+   there, before the release exists, rather than once it is `latest`.
+   `scripts/guard.sh` fails if that step moves after `gh release create`.
+
 4. **Review the draft and publish it** as the latest release:
    `gh release edit v<version> --draft=false --latest`. The product release
    is the only one ever marked latest, because `releases/latest/download/`
@@ -210,7 +220,7 @@ read by name, but a release fails without them.
 | Name | Kind | Read by | What for | Who sets it |
 |---|---|---|---|---|
 | `SIBLING_READ_TOKEN` | secret | `build-anomstream.yml`, `build-dashboard.yml`, `build-ebpf.yml`, `build-ebpfsentinel.yml`, `build-enterprise.yml`, `build-operator.yml`, `cut-release.yml`, `surfaces.yml` | checks out the component repositories at the pinned commits, and `surfaces.yml` checks out the four chart repositories and the docs at their main branch to hold every chart value read and documented. A fine-grained PAT with `contents: read` on the five component repositories and the docs: `GITHUB_TOKEN` cannot read another repository, and enterprise and dashboard are private. The same name and the same token are used by every other repository that reads a private sibling. Repository level, not in an environment ([`REPO-HARDENING.md`](REPO-HARDENING.md#3-environment-approval-on-every-id-token-write-job)). | release owner, repository settings |
-| `release-signing` | environment | `issue-measurements.yml`, `issue-revocations.yml` | releases the release signing keys only to a run a release owner approved, from `main` or a `v*` tag, after the wait timer. Settings in [`REPO-HARDENING.md`](REPO-HARDENING.md#3-environment-approval-on-every-id-token-write-job). | release owner, repository environments |
+| `release-signing` | environment | `issue-measurements.yml`, `issue-revocations.yml` | releases the release signing keys only to a run a release owner approved, from `main` only, after the wait timer: both workflows sign through `sign-blob.yml`, which refuses any caller ref but `refs/heads/main`, so a run from a tag would receive the keys and could never finish. Settings in [`REPO-HARDENING.md`](REPO-HARDENING.md#3-environment-approval-on-every-id-token-write-job). | release owner, repository environments |
 | `RELEASE_SIGNING_KEY_ED25519` | environment secret (`release-signing`) | `issue-measurements.yml`, `issue-revocations.yml` | the Ed25519 half of the release signing pair, file content: dual-signs `measurements.signed` and the revocation list. Never at repository level. | release owner, after the key ceremony ([`KEY-MANAGEMENT.md`](KEY-MANAGEMENT.md#generating-the-release-signing-pair)) |
 | `RELEASE_SIGNING_KEY_MLDSA` | environment secret (`release-signing`) | `issue-measurements.yml`, `issue-revocations.yml` | the ML-DSA-65 half of the same pair, file content. | release owner, after the key ceremony |
 | `crates-io` | environment | `build-anomstream.yml` | gates the anomstream publish, and is where a required-reviewer gate goes if you want one. A publish cannot be undone, only yanked. | release owner, repository environments |

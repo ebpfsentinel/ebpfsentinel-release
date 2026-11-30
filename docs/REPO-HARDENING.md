@@ -67,7 +67,10 @@ Create an Environment named `release-signing`:
   as soon as there is more than one of them.
 - **Wait timer**: 10 minutes. Long enough to cancel a run somebody did not
   mean to start, short enough not to matter for one that was meant.
-- **Deployment branches and tags**: `main` and `v*` only.
+- **Deployment branches and tags**: `main` only. `issue-measurements` and
+  `issue-revocations` sign through `sign-blob.yml`, which refuses any caller
+  ref but `refs/heads/main`, so releasing the keys to a `v*` tag would hand
+  them to a run that cannot complete.
 - Hold the `RELEASE_SIGNING_KEY_*` secrets at the *environment* level, not the
   repository level, so a workflow run from an unapproved ref cannot read them.
   `SIBLING_READ_TOKEN` is deliberately not held there: the build workflows run

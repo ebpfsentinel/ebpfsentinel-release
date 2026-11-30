@@ -175,13 +175,30 @@ Then:
    They are never loaded as a repository secret here, and never reachable from a
    workflow run - that separation is the entire reason there are two pairs.
 2. Commit the two `.pub` files to `policy/keys/`.
-3. Compile the same public keys into the enterprise agent, which verifies a
-   licence at load time and is the check that actually gates the software. The
-   agent keeps each pair as raw bytes under
-   `crates/enterprise-agent/keys/license/<key id>/` (`ed25519.pub.bin`,
-   `ml-dsa-65.pub.bin`) and lists it in `LICENSE_KEYS`; a test fails if a
-   directory is committed and not listed, or named by an id its bytes do not
-   produce.
+3. Compile the same public keys into the three binaries that verify a licence,
+   each keeping the pair as raw bytes (`ed25519.pub.bin`, `ml-dsa-65.pub.bin`,
+   the base64 of the `.pub` files decoded) under `keys/license/<key id>/`:
+   - `ebpfsentinel-enterprise`: `crates/enterprise-agent/keys/license/<key id>/`,
+     listed in `LICENSE_KEYS` (`src/keyring.rs`). The agent verifies a licence
+     at load time and is the check that actually gates the software.
+   - `ebpfsentinel-dashboard`: `crates/dashboard-server/keys/license/<key id>/`,
+     listed in `LICENSE_KEYS` (`src/proxy/license_verify.rs`). The dashboard
+     verifies the licence an agent attests before it lets the agent in.
+   - `ebpfsentinel-operator`: `crates/operator/keys/license/<key id>/`, read by
+     `build.rs` with no list to edit. The operator refuses to start without a
+     licence it verifies.
+
+   In the same change, remove every directory the ceremony did not produce
+   (the development pair `afc51a12b85c000f` included). In each tree a test
+   fails if a directory is committed and not listed, or named by an id its
+   bytes do not produce. `build-enterprise.yml`, `build-dashboard.yml` and
+   `build-operator.yml` then run `scripts/check-embedded-licence-keys.sh`
+   against the tree they build, which fails unless every `keys/license`
+   directory holds the pair `policy/keys` publishes, byte for byte, and no pair
+   `policy/keys` does not publish (a superseded pair kept under its dated name
+   is allowed). Until the ceremony has committed `license-signing.pub` and
+   `license-signing-pq.pub` here, that check refuses every release build and
+   says so.
 
 The public halves must be published, because a licence arrives over a web
 session and a customer cannot authenticate it against a key that arrived down

@@ -79,7 +79,11 @@ of both public halves. `ebpfsentinel-license keygen` prints it, every licence
 signed since keys were named carries it, and `inspect` shows it as
 `Signing key`. The agent carries each pair it trusts under that id, so a
 licence is checked against the pair it names and a refusal says which pair the
-build lacks.
+build lacks. The dashboard and the operator carry the same pairs the same way.
+`build-enterprise.yml`, `build-dashboard.yml` and `build-operator.yml` run
+`scripts/check-embedded-licence-keys.sh` before they compile, which fails
+unless each tree carries the pair published here and no pair that is not
+published here.
 
 ```bash
 ebpfsentinel-license inspect ebpfsentinel-<org>.lic \
