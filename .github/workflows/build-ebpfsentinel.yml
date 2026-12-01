@@ -676,7 +676,7 @@ jobs:
 
       - name: Lint chart
         working-directory: src
-        run: helm lint charts/ebpfsentinel/
+        run: helm lint charts/ebpfsentinel/ --set 'agent.interfaces={eth0}'
 
       - name: Log in to GHCR
         env:
