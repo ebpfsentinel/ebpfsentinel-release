@@ -37,10 +37,36 @@ to enable silently on a repo that just became public.
 ## Adopting it
 
 Each product repository (ebpfsentinel, -enterprise, -operator, -dashboard,
-anomstream) calls it from `.github/workflows/security-policy.yml`, every input
-written out; the two public ones turn CodeQL and Scorecard on, none publishes.
-`scripts/audit-workflow-inputs.py`, run by `surfaces.yml` against their main
-branches, fails when an input stops being passed. The shape:
+anomstream) calls it from `.github/workflows/security-policy-central.yml`, every
+input written out; the two public ones turn CodeQL and Scorecard on, none
+publishes. `scripts/audit-workflow-inputs.py`, run by `surfaces.yml` against
+their main branches, fails when an input stops being passed.
+
+GitHub resolves a reusable workflow before any job runs, so a call at a tag that
+does not exist fails the whole run with a workflow file issue, whatever the
+code. The call therefore sits in a dispatch-only file, and
+`.github/workflows/security-policy.yml` starts it: it asks for the tag `v1` of
+this repository first, passes with a notice while the tag is absent, and
+otherwise dispatches the central file on the same ref. The shape:
+
+```yaml
+# .github/workflows/security-policy-central.yml
+name: security-policy-central
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  central:
+    permissions:
+      contents: read
+      security-events: write
+      pull-requests: read
+    uses: ebpfsentinel/ebpfsentinel-release/.github/workflows/security-scan.yml@v1
+    with:
+      workspace: .
+```
 
 ```yaml
 # .github/workflows/security-policy.yml
@@ -50,19 +76,18 @@ on:
   push:
     branches: [main]
   schedule:
-    - cron: "0 6 * * 1"   # advisories appear without anyone pushing
-
-permissions: {}
+    - cron: "23 6 * * 1"   # advisories appear without anyone pushing
+  workflow_dispatch:
 
 jobs:
-  scan:
+  anchor:
     permissions:
-      contents: read
-      security-events: write
-      pull-requests: read
-    uses: ebpfsentinel/ebpfsentinel-release/.github/workflows/security-scan.yml@v1
-    with:
-      workspace: .
+      actions: write
+    steps:
+      - run: |
+          gh api repos/ebpfsentinel/ebpfsentinel-release/git/ref/tags/v1 --silent || {
+            echo "::notice::no tag v1 yet"; exit 0; }
+          gh workflow run security-policy-central.yml --ref "$REF"
 ```
 
 The weekly schedule matters more than it looks: a lockfile that was clean on
