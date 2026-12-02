@@ -87,3 +87,24 @@ jobs:
       - name: Every reusable workflow input is passed and read, or judged
         working-directory: ebpfsentinel-release
         run: python3 scripts/audit-workflow-inputs.py
+
+  # Nobody watches a scheduled run, so its result is an issue: opened or
+  # updated on failure, closed by the next green run (.github/actions/lane-issue).
+  report:
+    name: Report the scheduled lane
+    needs: [chart-values]
+    if: always() && github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/actions
+      - uses: ./.github/actions/lane-issue
+        with:
+          lane: surfaces
+          failed: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}

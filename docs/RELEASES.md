@@ -247,6 +247,59 @@ the warden brokers eBPF loads and sends no heartbeat, so its Dockerfile
 declares no such argument. A component repository's own `docker.yml` never
 sets it either, which is why a pull-request image is inert.
 
+## Scheduled lanes checked before a cut
+
+A pull request in a component repository answers in minutes: formatting,
+lints, unit and in-process tests, surface gates. What takes a VM, a cluster,
+a kernel matrix or an hour of mutants runs on a schedule and on demand, and
+nobody watches a scheduled run. So each one reports to an issue: a failing run
+opens the issue titled `Scheduled lane failing: <lane>` in its repository, or
+comments on it when it is already open, and the next green run closes it.
+
+Before step 2, take the `ref` of each component from a commit its lanes below
+ran green on, and check that no `Scheduled lane failing` issue is open in a
+repository the manifest declares. A lane marked *watch* is read, not required: a slower
+benchmark or a surviving mutant is a finding to look at, not a reason to hold
+the release.
+
+```bash
+for r in ebpfsentinel ebpfsentinel-enterprise ebpfsentinel-operator \
+         ebpfsentinel-dashboard anomstream ebpfsentinel-docs ebpfsentinel-release; do
+  gh issue list -R "ebpfsentinel/$r" --state open --search '"Scheduled lane failing" in:title'
+done
+```
+
+| Repository | Workflow | When | Before a cut |
+|---|---|---|---|
+| `ebpfsentinel` | `integration.yml` | daily | required |
+| `ebpfsentinel` | `kernel-matrix.yml` | weekly | required |
+| `ebpfsentinel` | `security.yml` | daily | required |
+| `ebpfsentinel` | `security-policy.yml` | weekly | required |
+| `ebpfsentinel` | `benchmarks.yml` | weekly | watch |
+| `ebpfsentinel` | `mutation.yml` | weekly | watch |
+| `ebpfsentinel-enterprise` | `integration.yml` | daily | required |
+| `ebpfsentinel-enterprise` | `nightly.yml` | daily | required |
+| `ebpfsentinel-enterprise` | `fuzz-build.yml` | daily | required |
+| `ebpfsentinel-enterprise` | `sibling-pin-age.yml` | daily | required |
+| `ebpfsentinel-enterprise` | `multi-node.yml` | weekly | required |
+| `ebpfsentinel-enterprise` | `security.yml` | weekly | required |
+| `ebpfsentinel-enterprise` | `security-policy.yml` | weekly | required |
+| `ebpfsentinel-enterprise` | `benchmarks.yml` | monthly | watch |
+| `ebpfsentinel-enterprise` | `mutation.yml` | monthly | watch |
+| `ebpfsentinel-operator` | `lanes.yaml` | daily | required |
+| `ebpfsentinel-operator` | `security-policy.yml` | weekly | required |
+| `ebpfsentinel-dashboard` | `e2e.yml` | daily | required |
+| `ebpfsentinel-dashboard` | `real-agent.yml` | weekly | required |
+| `ebpfsentinel-dashboard` | `security-policy.yml` | weekly | required |
+| `ebpfsentinel-dashboard` | `perf-budget.yml` | monthly | watch |
+| `anomstream` | `ci.yml` | weekly | required |
+| `ebpfsentinel-docs` | `links.yml` | weekly | required |
+| `ebpfsentinel-release` | `surfaces.yml` | daily | required |
+| `ebpfsentinel-release` | `rescan-images.yml` | weekly | after the cut: rescans what is already published |
+
+A lane added to a component repository is added here in the same change, or
+a release goes out without anybody having looked at it.
+
 ## What a component repository still owns
 
 Source, tests and CI. `ci.yml` runs the gates on every change; `docker.yml`
