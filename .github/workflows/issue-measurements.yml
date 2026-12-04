@@ -183,8 +183,8 @@ jobs:
         run: |
           set -euo pipefail
           # The signing tool ships inside the enterprise tarball; take the
-          # amd64 build, which is what this runner can execute.
-          tarball="$(awk -F'\t' '$4 == "ebpfsentinel-license" && $5 == "amd64" {print $3; exit}' binaries.tsv)"
+          # standard amd64 build, which is what this runner can execute.
+          tarball="$(awk -F'\t' '$4 == "ebpfsentinel-license" && $5 == "amd64" && $6 == "" {print $3; exit}' binaries.tsv)"
           if [ -z "$tarball" ]; then
             echo "::error::the release manifest declares no ebpfsentinel-license binary for amd64"
             exit 1
@@ -210,8 +210,10 @@ jobs:
 
           # --- Binaries: sha256 of the extracted executables, per arch -----
           # The arch comes from which tarball the file was unpacked from, not
-          # from guessing at the path inside it.
-          while IFS=$'\t' read -r repo version tarball binname arch; do
+          # from guessing at the path inside it. A binary built a second way
+          # from the same commit (the FIPS edition) carries its variant in the
+          # name, `<binary>-<variant>-<arch>`, so both builds are recorded.
+          while IFS=$'\t' read -r repo version tarball binname arch variant; do
             [ -z "$tarball" ] && continue
             matches="$(find "ex/${tarball}" -type f -name "$binname" | head -2)"
             path="$(printf '%s\n' "$matches" | head -1)"
@@ -223,7 +225,7 @@ jobs:
               echo "::error::${tarball} contains more than one file named ${binname} - cannot say which one we shipped"
               exit 1
             fi
-            add "${binname}-${arch}" binary "$(sha256sum "$path" | awk '{print $1}')"
+            add "${binname}${variant:+-${variant}}-${arch}" binary "$(sha256sum "$path" | awk '{print $1}')"
           done < binaries.tsv
 
           # --- Kernel program objects: every file under a tarball's ebpf/ -

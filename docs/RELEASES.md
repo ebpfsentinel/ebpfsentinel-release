@@ -82,6 +82,20 @@ them changed. The manifest is what states which versions belong together, and
    and the same certificate, whose digest the measurements record
    ([KEY-MANAGEMENT.md](KEY-MANAGEMENT.md#the-kernel-program-loaders-key)).
 
+   `build-enterprise` cuts the enterprise agent twice from the one pinned
+   commit: the standard build and the FIPS edition, whose TLS and signatures
+   go through the AWS-LC FIPS module (the `fips` cargo feature, which turns on
+   `aws-lc-rs/fips`; Go and CMake are in the builder image for it). The FIPS
+   edition is its own tarball, `ebpfsentinel-enterprise-fips-<version>-linux-<arch>.tar.gz`,
+   and its own image, `ghcr.io/ebpfsentinel/ebpfsentinel-enterprise-fips`,
+   signed by the same workflows, listed in `enterprise-SHA256SUMS`, compared
+   executable by executable against its tarball before signing, and declared
+   in the manifest as binaries with `variant: fips`, which the measurements
+   record as `<binary>-fips-<arch>`. The module and its certificate are named
+   once, in the workflow's `FIPS_MODULE` and `FIPS_CERTIFICATE`, and from
+   there in the tarball's `FIPS-MODULE.txt` and the image labels; hold the
+   certificate to the NIST CMVP listing whenever the module is bumped.
+
    `build-ebpfsentinel` also packages the demo lab from the same pinned commit,
    as `ebpfsentinel-demo.tar.gz`, and puts it in the blob bundle with the
    tarballs so it is signed and listed in `SHA256SUMS` like them. Everything a

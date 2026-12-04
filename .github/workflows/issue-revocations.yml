@@ -121,7 +121,7 @@ jobs:
             exit 1
           fi
           tarball="$(python3 scripts/check-release-manifest.py --binaries "$MANIFEST" \
-            | awk -F'\t' '$4 == "ebpfsentinel-license" && $5 == "amd64" {print $3; exit}')"
+            | awk -F'\t' '$4 == "ebpfsentinel-license" && $5 == "amd64" && $6 == "" {print $3; exit}')"
           if [ -z "$tarball" ]; then
             echo "::error::release $REL declares no ebpfsentinel-license binary for amd64"
             exit 1

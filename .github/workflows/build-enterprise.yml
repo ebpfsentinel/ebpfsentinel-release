@@ -1,6 +1,12 @@
 # Builds, pushes and signs the Enterprise agent, its warden and its Helm chart
 # from THIS repository.
 #
+# Two editions of the agent come out of one commit: the standard one, and the
+# FIPS one, whose TLS and signatures run on the validated AWS-LC FIPS module
+# (aws-lc-rs built with its `fips` feature). Each has its own tarball, its own
+# image, its own signature and its own measurements; the warden opens no TLS
+# connection and verifies no signature, so both editions ship the same warden.
+#
 # Enterprise binaries and images are published publicly and on purpose: a
 # customer has to be able to download and verify them without asking anyone.
 # The licence gates features at runtime, not the download.
@@ -49,7 +55,17 @@ env:
   ANOMSTREAM_REPO_URL: https://github.com/ebpfsentinel/anomstream.git
   IMAGE: ghcr.io/ebpfsentinel/ebpfsentinel-enterprise
   WARDEN_IMAGE: ghcr.io/ebpfsentinel/ebpfsentinel-enterprise-warden
+  FIPS_IMAGE: ghcr.io/ebpfsentinel/ebpfsentinel-enterprise-fips
   IMAGE_DESCRIPTION: eBPFsentinel Enterprise agent (licence-gated features on the OSS core)
+  FIPS_DESCRIPTION: eBPFsentinel Enterprise agent, FIPS edition (cryptography through the validated AWS-LC FIPS module)
+  # The cryptographic module the FIPS edition links, named in its image labels,
+  # in the FIPS-MODULE.txt its tarball carries and in the release notes. The
+  # certificate is the CMVP entry for the AWS-LC FIPS release aws-lc-fips-sys
+  # builds at the pinned aws-lc-rs: hold it to the NIST CMVP listing whenever
+  # that pin moves, because a certificate for another module version validates
+  # nothing this binary runs.
+  FIPS_MODULE: AWS-LC FIPS 3.0 (aws-lc-fips-sys, through aws-lc-rs)
+  FIPS_CERTIFICATE: "NIST CMVP certificate #4816"
   WARDEN_DESCRIPTION: Privileged kernel-operation control plane for a rootless eBPFsentinel Enterprise agent
   LICENSE: LicenseRef-Proprietary
 
@@ -68,18 +84,29 @@ jobs:
   # anything is signed, because the measurements manifest records the tarball
   # binaries alone and an agent run from the image hashes itself against it.
   build-release:
-    name: Build ${{ inputs.version }} (${{ matrix.arch }})
+    name: Build ${{ inputs.version }} (${{ matrix.flavor }}, ${{ matrix.arch }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 40
     permissions:
       contents: read
     strategy:
       matrix:
+        arch: [amd64, arm64]
+        # `fips` compiles the same commit with the agent's `fips` feature, which
+        # links the validated AWS-LC FIPS module; the builder stage carries the
+        # Go and CMake that module's build needs.
+        flavor: [standard, fips]
         include:
           - arch: amd64
             runner: ubuntu-latest
           - arch: arm64
             runner: ubuntu-24.04-arm
+          - flavor: standard
+            suffix: ""
+            features: ""
+          - flavor: fips
+            suffix: "-fips"
+            features: ebpfsentinel-enterprise-agent/fips
     steps:
       # Only the enterprise tree: the Dockerfile fetches the OSS sources its path
       # deps resolve against itself, at the commit the release manifest pins.
@@ -219,11 +246,13 @@ jobs:
             TELEMETRY_ENDPOINT=${{ vars.TELEMETRY_ENDPOINT }}
             RELEASE_SIGNING_KEYS=${{ steps.release-keys.outputs.pairs }}
             CONTENT_SIGNING_KEYS=${{ steps.content-keys.outputs.pairs }}
+            CARGO_FEATURES=${{ matrix.features }}
           outputs: type=local,dest=binaries
 
       # The broker the rootless agent asks for its bpffs. Built from its own
       # Dockerfile's export stage so the tarball and the warden image ship the
-      # same bytes.
+      # same bytes; the FIPS tarball carries the same warden, rebuilt here from
+      # the same inputs and held to the one warden image like the other.
       - name: Build warden binary
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         env:
@@ -246,9 +275,11 @@ jobs:
         env:
           VERSION: ${{ inputs.version }}
           ARCH: ${{ matrix.arch }}
+          FLAVOR: ${{ matrix.flavor }}
+          SUFFIX: ${{ matrix.suffix }}
         run: |
           set -euo pipefail
-          STAGING="ebpfsentinel-enterprise-${VERSION}-linux-${ARCH}"
+          STAGING="ebpfsentinel-enterprise${SUFFIX}-${VERSION}-linux-${ARCH}"
           mkdir -p "${STAGING}/ebpf"
           install -m 0755 binaries/ebpfsentinel-enterprise-agent "${STAGING}/"
           install -m 0755 binaries/ebpfsentinel-license "${STAGING}/"
@@ -307,9 +338,28 @@ jobs:
             fi
           done
           # Stamp this release's version over the 0.0.0-dev placeholder, so the
-          # tarball of release N runs the images of release N.
+          # tarball of release N runs the images of release N. The FIPS tarball
+          # runs the FIPS agent image beside the one warden image.
           sed -E 's#^([[:space:]]*image:[[:space:]]*ghcr\.io/ebpfsentinel/[a-z-]+):0\.0\.0-dev[[:space:]]*$#\1:'"${VERSION}"'#' \
             src/dist/compose.yaml > "${STAGING}/compose.yaml"
+          if [ "${FLAVOR}" = "fips" ]; then
+            sed -i -E 's#^([[:space:]]*image:[[:space:]]*ghcr\.io/ebpfsentinel/ebpfsentinel-enterprise):#\1-fips:#' \
+              "${STAGING}/compose.yaml"
+            if ! grep -q 'ebpfsentinel-enterprise-fips:' "${STAGING}/compose.yaml"; then
+              echo "::error::the FIPS tarball's compose.yaml does not run the FIPS agent image"
+              exit 1
+            fi
+            # What the binaries in this tarball link, said where a reader of
+            # the unpacked directory finds it.
+            {
+              echo "Cryptographic module: ${FIPS_MODULE}"
+              echo "Validation: ${FIPS_CERTIFICATE}"
+              echo "The agent and the licence tool in this directory use this validated module"
+              echo "for TLS, hashing and signatures. The warden opens no TLS connection and"
+              echo "verifies no signature; it is the same binary as in the standard edition."
+            } > "${STAGING}/FIPS-MODULE.txt"
+            chmod 0644 "${STAGING}/FIPS-MODULE.txt"
+          fi
           chmod 0644 "${STAGING}/compose.yaml"
           install -m 0644 src/dist/seccomp/ebpfsentinel-agent.json "${STAGING}/"
           # The profile is held to the agent repository's copy, byte for byte,
@@ -331,7 +381,7 @@ jobs:
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: enterprise-release-${{ matrix.arch }}
+          name: enterprise-release${{ matrix.suffix }}-${{ matrix.arch }}
           path: ${{ env.TARBALL }}
           retention-days: 30
 
@@ -387,7 +437,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        component: [agent, warden]
+        component: [agent, agent-fips, warden]
         platform: [linux/amd64, linux/arm64]
         include:
           - platform: linux/amd64
@@ -398,10 +448,17 @@ jobs:
             dockerfile: Dockerfile.agent
             suffix: ""
             title: eBPFsentinel Enterprise
+            features: ""
+          - component: agent-fips
+            dockerfile: Dockerfile.agent
+            suffix: "-fips"
+            title: eBPFsentinel Enterprise FIPS
+            features: ebpfsentinel-enterprise-agent/fips
           - component: warden
             dockerfile: Dockerfile.warden
             suffix: "-warden"
             title: eBPFsentinel Enterprise warden
+            features: ""
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -413,7 +470,7 @@ jobs:
       # This repository, for the release signing public keys the agent image
       # compiles in, read the same way the tarball build reads them.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: matrix.component == 'agent'
+        if: matrix.component != 'warden'
         with:
           path: release
 
@@ -422,12 +479,12 @@ jobs:
       # refuses every licence the issuer signs. Fails while policy/keys holds
       # no licence key, which is right for a release build.
       - name: Refuse licence keys policy/keys does not publish
-        if: matrix.component == 'agent'
+        if: matrix.component != 'warden'
         run: bash release/scripts/check-embedded-licence-keys.sh release/policy/keys src
 
       - name: Read the release signing keys
         id: release-keys
-        if: matrix.component == 'agent'
+        if: matrix.component != 'warden'
         # Assigned first: a substitution inside `echo` would hide its failure.
         run: |
           pairs="$(bash release/scripts/signing-keys.sh release/policy/keys release-signing)"
@@ -435,7 +492,7 @@ jobs:
 
       - name: Read the content signing keys
         id: content-keys
-        if: matrix.component == 'agent'
+        if: matrix.component != 'warden'
         run: |
           pairs="$(bash release/scripts/signing-keys.sh release/policy/keys content-signing)"
           echo "pairs=${pairs}" >> "$GITHUB_OUTPUT"
@@ -483,9 +540,13 @@ jobs:
           images: ${{ env.IMAGE }}${{ matrix.suffix }}
           tags: |
             type=raw,value=${{ inputs.version }}-${{ env.PLATFORM_ARCH }}
+          # The FIPS image names the module it links in its own labels, which
+          # the signature over its digest covers.
           labels: |
             org.opencontainers.image.title=${{ matrix.title }}
-            org.opencontainers.image.description=${{ matrix.component == 'agent' && env.IMAGE_DESCRIPTION || env.WARDEN_DESCRIPTION }} (${{ env.PLATFORM_ARCH }})
+            org.opencontainers.image.description=${{ matrix.component == 'agent' && env.IMAGE_DESCRIPTION || matrix.component == 'agent-fips' && env.FIPS_DESCRIPTION || env.WARDEN_DESCRIPTION }} (${{ env.PLATFORM_ARCH }})
+            ${{ matrix.component == 'agent-fips' && format('io.ebpfsentinel.crypto.module={0}', env.FIPS_MODULE) || '' }}
+            ${{ matrix.component == 'agent-fips' && format('io.ebpfsentinel.crypto.validation={0}', env.FIPS_CERTIFICATE) || '' }}
             org.opencontainers.image.version=${{ inputs.version }}
             org.opencontainers.image.vendor=eBPFsentinel
             org.opencontainers.image.licenses=${{ env.LICENSE }}
@@ -504,7 +565,7 @@ jobs:
           # The agent takes the signed objects, the warden the certificate in
           # them; each Dockerfile names the stage the context replaces.
           build-contexts: |
-            ${{ matrix.component == 'agent' && 'ebpf-out' || 'loader-cert' }}=signed-ebpf
+            ${{ matrix.component != 'warden' && 'ebpf-out' || 'loader-cert' }}=signed-ebpf
           push: ${{ inputs.push }}
           provenance: false
           sbom: false
@@ -518,14 +579,15 @@ jobs:
             OSS_REF=${{ inputs.oss-ref }}
             ANOMSTREAM_REPO=${{ env.ANOMSTREAM_REPO_URL }}
             ANOMSTREAM_REF=${{ inputs.anomstream-ref }}
-            ${{ matrix.component == 'agent' && format('TELEMETRY_ENDPOINT={0}', vars.TELEMETRY_ENDPOINT) || '' }}
-            ${{ matrix.component == 'agent' && format('RELEASE_SIGNING_KEYS={0}', steps.release-keys.outputs.pairs) || '' }}
-            ${{ matrix.component == 'agent' && format('CONTENT_SIGNING_KEYS={0}', steps.content-keys.outputs.pairs) || '' }}
+            ${{ matrix.component != 'warden' && format('TELEMETRY_ENDPOINT={0}', vars.TELEMETRY_ENDPOINT) || '' }}
+            ${{ matrix.component != 'warden' && format('RELEASE_SIGNING_KEYS={0}', steps.release-keys.outputs.pairs) || '' }}
+            ${{ matrix.component != 'warden' && format('CONTENT_SIGNING_KEYS={0}', steps.content-keys.outputs.pairs) || '' }}
+            ${{ matrix.component == 'agent-fips' && format('CARGO_FEATURES={0}', matrix.features) || '' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           outputs: type=image,oci-mediatypes=true
 
-  # Both images in one job rather than a matrix: the signing jobs below need a
+  # Every image in one job rather than a matrix: the signing jobs below need a
   # digest per image, and matrix job outputs are last-writer-wins.
   create-manifest:
     name: Multi-arch manifests
@@ -543,6 +605,8 @@ jobs:
       agent_digest: ${{ steps.manifests.outputs.agent_digest }}
       warden_image: ${{ steps.manifests.outputs.warden_image }}
       warden_digest: ${{ steps.manifests.outputs.warden_digest }}
+      fips_image: ${{ steps.manifests.outputs.fips_image }}
+      fips_digest: ${{ steps.manifests.outputs.fips_digest }}
     steps:
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
@@ -558,16 +622,19 @@ jobs:
           VERSION: ${{ inputs.version }}
           AGENT_IMAGE: ${{ env.IMAGE }}
           WARDEN_IMAGE: ${{ env.WARDEN_IMAGE }}
+          FIPS_IMAGE: ${{ env.FIPS_IMAGE }}
           AGENT_DESCRIPTION: ${{ env.IMAGE_DESCRIPTION }}
           WARDEN_DESCRIPTION: ${{ env.WARDEN_DESCRIPTION }}
+          FIPS_DESCRIPTION: ${{ env.FIPS_DESCRIPTION }}
           SOURCE: https://github.com/${{ env.COMPONENT_REPO }}
           LICENSE: ${{ env.LICENSE }}
         run: |
           set -euo pipefail
-          for component in agent warden; do
+          for component in agent warden fips; do
             case "$component" in
               agent)  image="${AGENT_IMAGE}";  description="${AGENT_DESCRIPTION}" ;;
               warden) image="${WARDEN_IMAGE}"; description="${WARDEN_DESCRIPTION}" ;;
+              fips)   image="${FIPS_IMAGE}";   description="${FIPS_DESCRIPTION}" ;;
             esac
 
             docker buildx imagetools create \
@@ -603,14 +670,21 @@ jobs:
           subject-digest: ${{ steps.manifests.outputs.warden_digest }}
           push-to-registry: true
 
+      - name: Attest FIPS agent build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ steps.manifests.outputs.fips_image }}
+          subject-digest: ${{ steps.manifests.outputs.fips_digest }}
+          push-to-registry: true
+
   # The measurements manifest hashes the binaries out of the tarballs only, and
   # the enterprise agent verifies `/proc/self/exe` against it: an agent run from
   # the image whose bytes differ from the tarball's falls back to the OSS
   # licence, and the dashboard keeps it out of its pool. So the image is held
-  # to the tarball here, per architecture and per executable, and neither image
-  # is signed when one differs.
+  # to the tarball here, per edition, per architecture and per executable, and
+  # no image is signed when one differs.
   compare-image-binaries:
-    name: Image binaries match the tarball (${{ matrix.arch }})
+    name: Image binaries match the tarball (${{ matrix.flavor }}, ${{ matrix.arch }})
     needs: [build-release, create-manifest]
     if: inputs.push
     runs-on: ubuntu-latest
@@ -621,10 +695,16 @@ jobs:
     strategy:
       matrix:
         arch: [amd64, arm64]
+        flavor: [standard, fips]
+        include:
+          - flavor: standard
+            suffix: ""
+          - flavor: fips
+            suffix: "-fips"
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: enterprise-release-${{ matrix.arch }}
+          name: enterprise-release${{ matrix.suffix }}-${{ matrix.arch }}
           path: tarball
 
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
@@ -639,11 +719,14 @@ jobs:
         env:
           VERSION: ${{ inputs.version }}
           ARCH: ${{ matrix.arch }}
-          AGENT_REF: ${{ needs.create-manifest.outputs.agent_image }}@${{ needs.create-manifest.outputs.agent_digest }}
+          SUFFIX: ${{ matrix.suffix }}
+          # The FIPS tarball is held to the FIPS agent image and to the one
+          # warden image both editions run.
+          AGENT_REF: ${{ matrix.flavor == 'fips' && needs.create-manifest.outputs.fips_image || needs.create-manifest.outputs.agent_image }}@${{ matrix.flavor == 'fips' && needs.create-manifest.outputs.fips_digest || needs.create-manifest.outputs.agent_digest }}
           WARDEN_REF: ${{ needs.create-manifest.outputs.warden_image }}@${{ needs.create-manifest.outputs.warden_digest }}
         run: |
           set -euo pipefail
-          staging="ebpfsentinel-enterprise-${VERSION}-linux-${ARCH}"
+          staging="ebpfsentinel-enterprise${SUFFIX}-${VERSION}-linux-${ARCH}"
           tar xzf "tarball/${staging}.tar.gz"
           mismatch=0
           compare() {
@@ -690,6 +773,18 @@ jobs:
     with:
       image: ${{ needs.create-manifest.outputs.warden_image }}
       digest: ${{ needs.create-manifest.outputs.warden_digest }}
+
+  sign-fips:
+    name: Sign FIPS agent image
+    needs: [create-manifest, compare-image-binaries]
+    permissions:
+      id-token: write
+      packages: write
+      contents: read
+    uses: ebpfsentinel/ebpfsentinel-release/.github/workflows/sign-image.yml@v1
+    with:
+      image: ${{ needs.create-manifest.outputs.fips_image }}
+      digest: ${{ needs.create-manifest.outputs.fips_digest }}
 
   # ── Helm chart, stamped with the version of the images it deploys ──
   #

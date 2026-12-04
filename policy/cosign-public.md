@@ -12,6 +12,7 @@ workflow plus the Sigstore transparency log (Rekor).
 | OIDC issuer | `https://token.actions.githubusercontent.com` |
 | Signing identity | `https://github.com/ebpfsentinel/ebpfsentinel-release/.github/workflows/{sign-image,sign-blob}.yml@refs/tags/v*` |
 | Source repository | one of `ebpfsentinel/ebpfsentinel`, `-enterprise`, `-operator`, `-dashboard`, `-release` |
+| Images | `ghcr.io/ebpfsentinel/ebpfsentinel*`, the FIPS edition `ghcr.io/ebpfsentinel/ebpfsentinel-enterprise-fips` included |
 | Transparency log | `https://rekor.sigstore.dev` |
 
 Any modification to an image or binary changes its digest; no signature

@@ -3,7 +3,7 @@
 
     check-release-manifest.py <releases/<version>.yaml> [...]
     check-release-manifest.py --images <manifest>     # emit image:tag refs, one per line
-    check-release-manifest.py --binaries <manifest>   # emit repo<TAB>version<TAB>tarball<TAB>binary
+    check-release-manifest.py --binaries <manifest>   # emit repo<TAB>version<TAB>tarball<TAB>binary<TAB>arch<TAB>variant
     check-release-manifest.py --crates <manifest>     # emit crate<TAB>version
     check-release-manifest.py --components <manifest> # emit name<TAB>repo<TAB>version<TAB>ref
 
@@ -43,6 +43,10 @@ DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 REPO_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 IMAGE_RE = re.compile(r"^[a-z0-9.-]+(:[0-9]+)?(/[a-z0-9._-]+)+$")
 CRATE_RE = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
+# A binary built a second way from the same commit (the FIPS edition of the
+# enterprise agent) names its variant, which the measurements append to the
+# entry name so the two builds of one binary are two entries.
+VARIANT_RE = re.compile(r"^[a-z0-9]+$")
 NAME_RE = re.compile(r"^[a-z0-9][a-z0-9._-]*$")
 # A full commit sha, and nothing looser. The release workflows build from this
 # ref, so a branch name would mean the artifacts a release published cannot be
@@ -277,6 +281,26 @@ def validate(doc: dict, path: Path) -> list[str]:
                 errs.append(f"{where}: unknown arches {sorted(bad)}")
             if not b.get("arches"):
                 errs.append(f"{where}: binary {b.get('name')!r} lists no arches")
+            if "variant" in b and not VARIANT_RE.match(str(b.get("variant") or "")):
+                errs.append(
+                    f"{where}: binary {b.get('name')!r} variant must be lowercase "
+                    f"letters and digits, got {b.get('variant')!r}"
+                )
+
+        # One binary, one variant, one arch, one tarball: two rows alike would
+        # be one measurement entry written twice from two files.
+        seen: set[tuple[str, str, str]] = set()
+        for b in binaries:
+            if not isinstance(b, dict):
+                continue
+            for arch in b.get("arches") or []:
+                key = (str(b.get("name")), str(b.get("variant") or ""), str(arch))
+                if key in seen:
+                    errs.append(
+                        f"{where}: binary {key[0]!r} is declared twice for {arch}"
+                        + (f" in variant {key[1]!r}" if key[1] else "")
+                    )
+                seen.add(key)
 
     compat = doc.get("compatibility")
     if not isinstance(compat, dict):
@@ -360,7 +384,8 @@ def main() -> int:
                 for b in c.get("binaries", []):
                     for arch in b["arches"]:
                         tarball = b["tarball"].format(version=c["version"], arch=arch)
-                        print("\t".join([c["repo"], str(c["version"]), tarball, b["name"], arch]))
+                        variant = str(b.get("variant") or "")
+                        print("\t".join([c["repo"], str(c["version"]), tarball, b["name"], arch, variant]))
         return 0
 
     failed = False

@@ -393,7 +393,7 @@ jobs:
         run: |
           set -euo pipefail
           missing=0
-          while IFS="$(printf '\t')" read -r _repo _version tarball _bin _arch; do
+          while IFS="$(printf '\t')" read -r _repo _version tarball _bin _arch _variant; do
             [ -z "$tarball" ] && continue
             if [ ! -f "assets/${tarball}" ]; then
               echo "::error::${tarball} is declared in the manifest but no build produced it"
@@ -476,7 +476,7 @@ jobs:
             (cd assets && sha256sum --strict -c "$(basename "$sums")")
           done
           # Every declared tarball is covered by a signed checksum file.
-          while IFS="$(printf '\t')" read -r _repo _version tarball _bin _arch; do
+          while IFS="$(printf '\t')" read -r _repo _version tarball _bin _arch _variant; do
             [ -z "$tarball" ] && continue
             if ! awk -v f="$tarball" '$2 == f { found = 1 } END { exit !found }' assets/*-SHA256SUMS; then
               echo "::error::${tarball} is in no signed checksum file"

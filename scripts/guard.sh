@@ -662,7 +662,7 @@ else
   bad "an admission rule lets a reference form of a released image through unverified"
 fi
 
-echo "[19] the enterprise images are signed only once their executables match the tarball"
+echo "[19] the enterprise images, FIPS edition included, are signed only once their executables match the tarball"
 python3 - <<'PY6'
 import sys, yaml
 jobs = yaml.safe_load(open(".github/workflows/build-enterprise.yml"))["jobs"]
@@ -677,16 +677,21 @@ else:
             problems.append(f"compare-image-binaries does not compare {binary}")
     if set((compare.get("strategy") or {}).get("matrix", {}).get("arch") or []) != {"amd64", "arm64"}:
         problems.append("compare-image-binaries does not run for both architectures")
+    if set((compare.get("strategy") or {}).get("matrix", {}).get("flavor") or []) != {"standard", "fips"}:
+        problems.append("compare-image-binaries does not run for both editions (standard, fips)")
     if "build-release" not in (compare.get("needs") or []):
         problems.append("compare-image-binaries does not wait for the tarballs")
-for job in ("sign", "sign-warden"):
+build = jobs.get("build-release") or {}
+if set((build.get("strategy") or {}).get("matrix", {}).get("flavor") or []) != {"standard", "fips"}:
+    problems.append("build-release does not cut both editions (standard, fips)")
+for job in ("sign", "sign-warden", "sign-fips"):
     if "compare-image-binaries" not in (jobs.get(job, {}).get("needs") or []):
         problems.append(f"job {job} signs an image without waiting for compare-image-binaries")
 if problems:
     for p in problems:
         print("  FAIL:", p)
     sys.exit(1)
-print("  PASS: three executables compared per architecture before either image is signed")
+print("  PASS: three executables compared per edition and architecture before any image is signed")
 PY6
 [ $? -eq 0 ] || fail=1
 
