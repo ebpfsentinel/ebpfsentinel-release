@@ -49,6 +49,79 @@ NAME_RE = re.compile(r"^[a-z0-9][a-z0-9._-]*$")
 # rebuilt from the manifest that describes them, and a tag can be moved after
 # the fact. Fill it with `git rev-parse origin/main` in the component checkout.
 REF_RE = re.compile(r"^[0-9a-f]{40}$")
+VERSION_RE = re.compile(r"^\d+(?:\.\d+)*$")
+
+# The advisory identifiers a reader can look up without asking us: a CVE, a
+# GitHub advisory, a RustSec advisory. Anything else is a name only its author
+# can resolve, and a customer deciding whether to upgrade cannot.
+ADVISORY_RE = (
+    re.compile(r"^CVE-\d{4}-\d{4,}$"),
+    re.compile(r"^GHSA(?:-[23456789cfghjmpqrvwx]{4}){3}$"),
+    re.compile(r"^RUSTSEC-\d{4}-\d{4}$"),
+)
+
+
+def is_advisory(identifier: str) -> bool:
+    """Whether the identifier is one of the three public forms, exactly."""
+    return any(pattern.match(identifier) for pattern in ADVISORY_RE)
+
+
+def version_key(version: str) -> tuple[int, ...]:
+    """A component version compared as numbers, so 1.10.0 sorts after 1.9.3."""
+    return tuple(int(part) for part in version.split("."))
+
+
+def fixes_errors(component: dict, where: str) -> list[str]:
+    """`fixes:` lists the advisories this version of the component fixes.
+
+    Each entry names an advisory by its public identifier and, where the
+    flaw did not always exist, `introduced`: the first version of this
+    component that carried it. Without `introduced` every earlier version is
+    stated to carry it. The version declared here is the first that does not,
+    so `introduced` must be older than it.
+    """
+    fixes = component.get("fixes")
+    if fixes is None:
+        return []
+    if not isinstance(fixes, list):
+        return [f"{where}: fixes must be a list of advisories"]
+    errs: list[str] = []
+    version = str(component.get("version", ""))
+    seen: set[str] = set()
+    for i, fix in enumerate(fixes):
+        at = f"{where}: fixes[{i}]"
+        if not isinstance(fix, dict):
+            errs.append(f"{at}: must be a mapping with an id")
+            continue
+        unknown = set(fix) - {"id", "introduced"}
+        if unknown:
+            errs.append(f"{at}: unknown keys {sorted(unknown)}")
+        identifier = str(fix.get("id", ""))
+        if not is_advisory(identifier):
+            errs.append(
+                f"{at}: id {identifier!r} is not a CVE-YYYY-NNNN, "
+                "GHSA-xxxx-xxxx-xxxx or RUSTSEC-YYYY-NNNN identifier"
+            )
+        elif identifier in seen:
+            errs.append(f"{at}: {identifier} is listed twice")
+        else:
+            seen.add(identifier)
+        introduced = fix.get("introduced")
+        if introduced is None:
+            continue
+        introduced = str(introduced)
+        if not VERSION_RE.match(introduced):
+            errs.append(f"{at}: introduced must be a version of numbers, got {introduced!r}")
+        elif not VERSION_RE.match(version):
+            errs.append(
+                f"{at}: introduced cannot be compared with the component version {version!r}"
+            )
+        elif version_key(introduced) >= version_key(version):
+            errs.append(
+                f"{at}: introduced {introduced} is not older than {version}, "
+                "the version that fixes it"
+            )
+    return errs
 
 
 def images_of(component: dict) -> list[str]:
@@ -178,6 +251,8 @@ def validate(doc: dict, path: Path) -> list[str]:
         for crate in crates:
             if not CRATE_RE.match(str(crate)):
                 errs.append(f"{where}: invalid crate name {crate!r}")
+
+        errs.extend(fixes_errors(c, where))
 
         if not images_of(c) and not binaries and not crates:
             errs.append(

@@ -47,6 +47,19 @@ components:
       - name: warden
         tarball: "ebpfsentinel-{version}-linux-{arch}.tar.gz"
         arches: [amd64, arm64]
+    # `fixes:` lists the advisories this version of the component fixes, on
+    # any component. `id` is a public identifier a reader can look up:
+    # CVE-YYYY-NNNN, GHSA-xxxx-xxxx-xxxx or RUSTSEC-YYYY-NNNN; the check
+    # refuses any other form. `introduced`, optional, is the first version of
+    # this component that carried the flaw; left out, every earlier version is
+    # stated to carry it. The version above is the first that does not, so
+    # `introduced` must be older. The release index carries the list, and the
+    # dashboard reads it to say a host runs a version a newer release fixes:
+    #   fixes:
+    #     - id: GHSA-2c3v-xm4p-9f8w
+    #       introduced: "2026.4.0"
+    #     - id: CVE-2026-12345
+    fixes: []
 
   - name: ebpfsentinel-enterprise
     repo: ebpfsentinel/ebpfsentinel-enterprise

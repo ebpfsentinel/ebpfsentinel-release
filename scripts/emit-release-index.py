@@ -29,6 +29,12 @@ it was handed. The release's own `breaking_changes` travel beside them as its
 upgrade notes, which is the one thing a reader must not miss between two
 versions.
 
+Each component also carries `fixes`, the advisories its version fixes as the
+manifest declares them, each with `introduced`, the first version that
+carried it, or null where every earlier version did. A console that knows
+which version a host runs reads from it whether a newer release fixes a flaw
+that host carries. A component declaring none carries an empty list.
+
 Exit 0 = written, 1 = a manifest or a checksum file is wrong.
 """
 
@@ -96,6 +102,20 @@ def _changelog_reader():
 
 
 section = _changelog_reader()
+
+
+def _fixes_checker():
+    """The manifest check's own reading of `fixes:`, so both refuse the same entries."""
+    path = Path(__file__).with_name("check-release-manifest.py")
+    spec = importlib.util.spec_from_file_location("check_release_manifest", path)
+    if spec is None or spec.loader is None:
+        raise IndexError_(f"{path}: cannot be loaded")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.fixes_errors
+
+
+fixes_errors = _fixes_checker()
 
 
 class IndexError_(Exception):
@@ -203,6 +223,25 @@ def checksum(sums: dict[str, str] | None, name: str, where: Path) -> str | None:
     return sums[name]
 
 
+def fixes(component: dict, where: str) -> list[dict]:
+    """The advisories a component version fixes, each with the first version that carried it.
+
+    `introduced` is null where the manifest states every earlier version
+    carries the advisory. An identifier the manifest check refuses fails the
+    index, so a reader is never shown a name it cannot look up.
+    """
+    errors = fixes_errors(component, where)
+    if errors:
+        raise IndexError_("; ".join(errors))
+    return [
+        {
+            "id": str(fix["id"]),
+            "introduced": None if fix.get("introduced") is None else str(fix["introduced"]),
+        }
+        for fix in component.get("fixes") or []
+    ]
+
+
 def entry(manifest_path: Path, changelog_dir: Path) -> dict | None:
     manifest = yaml.safe_load(manifest_path.read_text())
     if manifest.get("status") == "yanked":
@@ -229,6 +268,7 @@ def entry(manifest_path: Path, changelog_dir: Path) -> dict | None:
                     for name in names
                 ],
                 "changes": changes(changelog_dir, component["name"], str(component["version"])),
+                "fixes": fixes(component, f"{manifest_path} component {component['name']}"),
             }
         )
 

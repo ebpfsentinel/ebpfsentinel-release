@@ -44,8 +44,24 @@ them changed. The manifest is what states which versions belong together, and
    git -C ../ebpfsentinel rev-parse origin/main
    ```
 
+   A component whose version fixes a published advisory lists it under
+   `fixes:`, by its public identifier (`CVE-YYYY-NNNN`, `GHSA-xxxx-xxxx-xxxx`
+   or `RUSTSEC-YYYY-NNNN`) and, where the flaw did not always exist, the first
+   version of the component that carried it as `introduced`. Left out, every
+   earlier version is stated to carry it, so write `introduced` whenever it is
+   known: a console reading the index tells the operator of an older host to
+   act on it.
+
+   ```yaml
+   fixes:
+     - id: GHSA-2c3v-xm4p-9f8w
+       introduced: "2026.4.0"
+   ```
+
    The check fails if a declared component has no notes for the version it
-   declares, or if a `ref` is missing or is not a full sha. Open it as a PR:
+   declares, if a `ref` is missing or is not a full sha, or if a `fixes`
+   entry names an identifier in none of those three forms, lists one twice,
+   or gives an `introduced` that is not older than the version. Open it as a PR:
    this is the moment the release becomes real, and the review is a review of
    the whole product, not of one repo's diff.
 
@@ -202,7 +218,10 @@ them changed. The manifest is what states which versions belong together, and
    their agents report and the recommended release, so a breaking change left
    out of the manifest is one nobody upgrading is told about. A changelog
    heading the index has no group for fails `guard.sh` on the pull request
-   that adds it.
+   that adds it. Each component carries its `fixes` too, every advisory with
+   its `introduced` version or null: the dashboard compares them with the
+   version each host reports and says which host runs a version a newer
+   release fixes, naming the advisory and the release.
 
 If one component fails to build, fix it, update its `ref` in the manifest, and
 re-run `cut-release` with `only: <component>` rather than rebuilding the whole
