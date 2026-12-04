@@ -174,7 +174,7 @@ First public release of the enterprise layer. Everything below is new relative t
 #### Build and test
 
 - **Vendored Vectorscan build** with auto-download, and a distroless static-binary Dockerfile
-- **FIPS edition** cut from the same commit as the standard one: tarball `ebpfsentinel-enterprise-fips-<version>-linux-<arch>.tar.gz` and image `ghcr.io/ebpfsentinel/ebpfsentinel-enterprise-fips`, both signed keylessly, listed in `enterprise-SHA256SUMS` and measured under their own names (`<binary>-fips-<arch>`). Its TLS and signatures use a validated module, AWS-LC FIPS 3.0 through aws-lc-rs, NIST CMVP certificate #4816; `FIPS-MODULE.txt` in the tarball and the image labels name both. The warden carries no TLS and is the same binary in both editions
+- **FIPS edition** cut from the same commit as the standard one: tarball `ebpfsentinel-enterprise-fips-<version>-linux-<arch>.tar.gz` and image `ghcr.io/ebpfsentinel/ebpfsentinel-enterprise-fips`, both signed keylessly, listed in `enterprise-SHA256SUMS` and measured under their own names (`<binary>-fips-<arch>`). Its TLS and signatures use the AWS-LC FIPS module through aws-lc-rs, release 4.2.0, the latest of the 4 line `aws-lc-fips-sys` ships; NIST CMVP certificate #5596 validates release 4.0.0 of that line and does not list 4.2.0. `FIPS-MODULE.txt` in the tarball and the image labels say both, and the tarball carries the module's licence notice under `licenses/aws-lc-fips/`. The warden carries no TLS and is the same binary in both editions
 - **Enterprise fuzz targets** covering AI security, fleet, forensics, response, SIEM, TLS intelligence, analytics and HA heartbeat
 - **Integration test suites** with auto-generated licences and two-node failover election
 - **Full security tooling in CI**

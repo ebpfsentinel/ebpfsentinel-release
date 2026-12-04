@@ -2,7 +2,7 @@
 # from THIS repository.
 #
 # Two editions of the agent come out of one commit: the standard one, and the
-# FIPS one, whose TLS and signatures run on the validated AWS-LC FIPS module
+# FIPS one, whose TLS and signatures run on the AWS-LC FIPS module
 # (aws-lc-rs built with its `fips` feature). Each has its own tarball, its own
 # image, its own signature and its own measurements; the warden opens no TLS
 # connection and verifies no signature, so both editions ship the same warden.
@@ -57,15 +57,20 @@ env:
   WARDEN_IMAGE: ghcr.io/ebpfsentinel/ebpfsentinel-enterprise-warden
   FIPS_IMAGE: ghcr.io/ebpfsentinel/ebpfsentinel-enterprise-fips
   IMAGE_DESCRIPTION: eBPFsentinel Enterprise agent (licence-gated features on the OSS core)
-  FIPS_DESCRIPTION: eBPFsentinel Enterprise agent, FIPS edition (cryptography through the validated AWS-LC FIPS module)
+  FIPS_DESCRIPTION: eBPFsentinel Enterprise agent, FIPS edition (cryptography through the AWS-LC FIPS module)
   # The cryptographic module the FIPS edition links, named in its image labels,
-  # in the FIPS-MODULE.txt its tarball carries and in the release notes. The
-  # certificate is the CMVP entry for the AWS-LC FIPS release aws-lc-fips-sys
-  # builds at the pinned aws-lc-rs: hold it to the NIST CMVP listing whenever
-  # that pin moves, because a certificate for another module version validates
-  # nothing this binary runs.
-  FIPS_MODULE: AWS-LC FIPS 3.0 (aws-lc-fips-sys, through aws-lc-rs)
-  FIPS_CERTIFICATE: "NIST CMVP certificate #4816"
+  # in the FIPS-MODULE.txt its tarball carries and in the release notes.
+  # aws-lc-fips-sys vendors one AWS-LC release per version: FIPS_SYS_CRATE is the
+  # version these lines were checked against, and the build fails when the
+  # enterprise lock file names another, so a bump is read against the NIST CMVP
+  # listing before it ships. Certificate #5596 validates AWS-LC FIPS 4.0.0 (static
+  # library); no aws-lc-fips-sys release vendors that exact version, and AWS-LC 5
+  # is still in the CMVP queue, so the latest release of the 4 line is shipped and
+  # the certificate is stated for what it covers. The agent reports the same:
+  # `GET /api/v1/crypto/module` names a certificate only for a version it lists.
+  FIPS_SYS_CRATE: "0.14.4"
+  FIPS_MODULE: AWS-LC FIPS 4.2.0 (aws-lc-fips-sys 0.14.4, through aws-lc-rs)
+  FIPS_CERTIFICATE: "NIST CMVP certificate #5596 validates AWS-LC FIPS 4.0.0; release 4.2.0 of the same line is not listed on it"
   WARDEN_DESCRIPTION: Privileged kernel-operation control plane for a rootless eBPFsentinel Enterprise agent
   LICENSE: LicenseRef-Proprietary
 
@@ -93,7 +98,7 @@ jobs:
       matrix:
         arch: [amd64, arm64]
         # `fips` compiles the same commit with the agent's `fips` feature, which
-        # links the validated AWS-LC FIPS module; the builder stage carries the
+        # links the AWS-LC FIPS module; the builder stage carries the
         # Go and CMake that module's build needs.
         flavor: [standard, fips]
         include:
@@ -145,6 +150,19 @@ jobs:
           path: oss
           sparse-checkout: dist/seccomp
           token: ${{ secrets.SIBLING_READ_TOKEN || github.token }}
+
+      # The module the FIPS edition names is the one aws-lc-fips-sys vendors at
+      # the version FIPS_MODULE and FIPS_CERTIFICATE were checked against. A lock
+      # file naming another version means the module moved under those lines.
+      - name: Refuse a FIPS module the release notes do not name
+        if: matrix.flavor == 'fips'
+        run: |
+          set -euo pipefail
+          locked="$(awk '/^name = "aws-lc-fips-sys"$/ { getline; gsub(/version = |"/, ""); print; exit }' src/Cargo.lock)"
+          if [ "${locked}" != "${FIPS_SYS_CRATE}" ]; then
+            echo "::error::the enterprise lock file pins aws-lc-fips-sys ${locked:-nothing}, FIPS_MODULE and FIPS_CERTIFICATE were checked against ${FIPS_SYS_CRATE}: read the AWS-LC release it vendors against the NIST CMVP listing and update all three"
+            exit 1
+          fi
 
       # The agreements are drafted with every undecided fact marked
       # `[TO BE COMPLETED: ...]`. A tarball carrying one is an agreement nobody
@@ -354,11 +372,18 @@ jobs:
             {
               echo "Cryptographic module: ${FIPS_MODULE}"
               echo "Validation: ${FIPS_CERTIFICATE}"
-              echo "The agent and the licence tool in this directory use this validated module"
+              echo "The agent and the licence tool in this directory use this module"
               echo "for TLS, hashing and signatures. The warden opens no TLS connection and"
               echo "verifies no signature; it is the same binary as in the standard edition."
             } > "${STAGING}/FIPS-MODULE.txt"
             chmod 0644 "${STAGING}/FIPS-MODULE.txt"
+            # Part of the module stays under the OpenSSL and SSLeay licences,
+            # whose notice travels with every binary that links it.
+            if [ ! -s binaries/licenses/aws-lc-fips/LICENSE ]; then
+              echo "::error::the FIPS build exported no AWS-LC licence notice"
+              exit 1
+            fi
+            install -D -m 0644 binaries/licenses/aws-lc-fips/LICENSE "${STAGING}/licenses/aws-lc-fips/LICENSE"
           fi
           chmod 0644 "${STAGING}/compose.yaml"
           install -m 0644 src/dist/seccomp/ebpfsentinel-agent.json "${STAGING}/"

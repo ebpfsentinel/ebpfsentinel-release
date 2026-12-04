@@ -93,8 +93,10 @@ them changed. The manifest is what states which versions belong together, and
    in the manifest as binaries with `variant: fips`, which the measurements
    record as `<binary>-fips-<arch>`. The module and its certificate are named
    once, in the workflow's `FIPS_MODULE` and `FIPS_CERTIFICATE`, and from
-   there in the tarball's `FIPS-MODULE.txt` and the image labels; hold the
-   certificate to the NIST CMVP listing whenever the module is bumped.
+   there in the tarball's `FIPS-MODULE.txt` and the image labels. Both were
+   checked against the `aws-lc-fips-sys` version in `FIPS_SYS_CRATE`, and the
+   build refuses an enterprise lock file pinning another one: a bump is read
+   against the NIST CMVP listing, and the three lines change together.
 
    `build-ebpfsentinel` also packages the demo lab from the same pinned commit,
    as `ebpfsentinel-demo.tar.gz`, and puts it in the blob bundle with the
