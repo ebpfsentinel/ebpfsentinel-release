@@ -21,6 +21,7 @@ First public release of the Kubernetes operator.
 - **`JA4Config`**: JA4 fingerprint cache and session tracking
 - **`DLPPolicy`**: `DlpMode`, `ExtendedTlsConfig` and `TlsProxyConfig` with certificate checking
 - **Load balancer CRDs** aligned with the agent LB API (Maglev hashing, L2 DSR, VIP announcement)
+- **`EbpfSentinelAgent.signedConfig`**: a configuration document signed outside the cluster, applied verbatim with its signature and the public keys it is verified with (licence feature `signed-config`); the operator never signs and renders nothing beside it
 
 #### Deployment
 
