@@ -171,10 +171,16 @@ First public release of the enterprise layer. Everything below is new relative t
 - **Feed bundle import/export** verified with Ed25519 + SHA-256, offline CLI workflow and startup enforcement with feature detection
 - **Feed loading into threat intel** with path-traversal protection, RBAC enforcement, auto-import and compliance integration
 
+#### Customer-held keys
+
+- **Keys in the customer's key service**: `enterprise.key_custody` names a signing key and an evidence key, and the agent keeps a key name, never key material. Network forensics captures and compliance reports on disk are encrypted under a fresh AES-256-GCM data key wrapped by the evidence key; `config sign --key-service` signs a configuration with the signing key
+- **OpenBao and HashiCorp Vault** through the Transit API, Ed25519, ECDSA P-256 and P-384, and ML-DSA-65 keys
+- **HSMs over PKCS#11** through `ebpfsentinel-pkcs11-bridge`, a glibc helper that loads the vendor's module and answers the agent and the console on a Unix socket, so the PIN and the module stay out of the static agent. Ed25519, ECDSA P-256 and P-384, ML-DSA-65 where the token offers `CKM_ML_DSA`, AES key wrap for evidence. Shipped in both tarballs with its systemd unit, as the image `ghcr.io/ebpfsentinel/ebpfsentinel-enterprise-pkcs11-bridge`, as a `pkcs11` profile in `compose.yaml` and as the chart's `keyCustody.pkcs11Bridge` sidecar. Tested against SoftHSM2 2.7.0 (Ed25519, ECDSA, AES) and SoftHSM2's development branch (ML-DSA-65)
+
 #### Build and test
 
 - **Vendored Vectorscan build** with auto-download, and a distroless static-binary Dockerfile
-- **FIPS edition** cut from the same commit as the standard one: tarball `ebpfsentinel-enterprise-fips-<version>-linux-<arch>.tar.gz` and image `ghcr.io/ebpfsentinel/ebpfsentinel-enterprise-fips`, both signed keylessly, listed in `enterprise-SHA256SUMS` and measured under their own names (`<binary>-fips-<arch>`). Its TLS and signatures use the AWS-LC FIPS module through aws-lc-rs, release 4.2.0, the latest of the 4 line `aws-lc-fips-sys` ships; NIST CMVP certificate #5596 validates release 4.0.0 of that line and does not list 4.2.0. `FIPS-MODULE.txt` in the tarball and the image labels say both, and the tarball carries the module's licence notice under `licenses/aws-lc-fips/`. The warden carries no TLS and is the same binary in both editions
+- **FIPS edition** cut from the same commit as the standard one: tarball `ebpfsentinel-enterprise-fips-<version>-linux-<arch>.tar.gz` and image `ghcr.io/ebpfsentinel/ebpfsentinel-enterprise-fips`, both signed keylessly, listed in `enterprise-SHA256SUMS` and measured under their own names (`<binary>-fips-<arch>`). Its TLS and signatures use the AWS-LC FIPS module through aws-lc-rs, release 4.2.0, the latest of the 4 line `aws-lc-fips-sys` ships; NIST CMVP certificate #5596 validates release 4.0.0 of that line and does not list 4.2.0. `FIPS-MODULE.txt` in the tarball and the image labels say both, and the tarball carries the module's licence notice under `licenses/aws-lc-fips/`. The warden carries no TLS and is the same binary in both editions, and so is the PKCS#11 bridge, which signs and wraps inside the customer's token and computes outside the module only the digest an ECDSA signature covers
 - **Enterprise fuzz targets** covering AI security, fleet, forensics, response, SIEM, TLS intelligence, analytics and HA heartbeat
 - **Integration test suites** with auto-generated licences and two-node failover election
 - **Full security tooling in CI**

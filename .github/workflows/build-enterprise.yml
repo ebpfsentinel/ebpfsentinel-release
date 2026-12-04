@@ -1,11 +1,14 @@
-# Builds, pushes and signs the Enterprise agent, its warden and its Helm chart
-# from THIS repository.
+# Builds, pushes and signs the Enterprise agent, its warden, its PKCS#11 bridge
+# and its Helm chart from THIS repository.
 #
 # Two editions of the agent come out of one commit: the standard one, and the
 # FIPS one, whose TLS and signatures run on the AWS-LC FIPS module
 # (aws-lc-rs built with its `fips` feature). Each has its own tarball, its own
 # image, its own signature and its own measurements; the warden opens no TLS
 # connection and verifies no signature, so both editions ship the same warden.
+# The PKCS#11 bridge is the same in both as well: it signs, wraps and unwraps
+# inside the customer's token, and hashes a message before an ECDSA signature
+# outside any module, which FIPS-MODULE.txt says.
 #
 # Enterprise binaries and images are published publicly and on purpose: a
 # customer has to be able to download and verify them without asking anyone.
@@ -55,6 +58,7 @@ env:
   ANOMSTREAM_REPO_URL: https://github.com/ebpfsentinel/anomstream.git
   IMAGE: ghcr.io/ebpfsentinel/ebpfsentinel-enterprise
   WARDEN_IMAGE: ghcr.io/ebpfsentinel/ebpfsentinel-enterprise-warden
+  PKCS11_IMAGE: ghcr.io/ebpfsentinel/ebpfsentinel-enterprise-pkcs11-bridge
   FIPS_IMAGE: ghcr.io/ebpfsentinel/ebpfsentinel-enterprise-fips
   IMAGE_DESCRIPTION: eBPFsentinel Enterprise agent (licence-gated features on the OSS core)
   FIPS_DESCRIPTION: eBPFsentinel Enterprise agent, FIPS edition (cryptography through the AWS-LC FIPS module)
@@ -72,6 +76,7 @@ env:
   FIPS_MODULE: AWS-LC FIPS 4.2.0 (aws-lc-fips-sys 0.14.4, through aws-lc-rs)
   FIPS_CERTIFICATE: "NIST CMVP certificate #5596 validates AWS-LC FIPS 4.0.0; release 4.2.0 of the same line is not listed on it"
   WARDEN_DESCRIPTION: Privileged kernel-operation control plane for a rootless eBPFsentinel Enterprise agent
+  PKCS11_DESCRIPTION: Loads an HSM vendor's PKCS#11 module and answers the eBPFsentinel Enterprise agent and console on a Unix socket
   LICENSE: LicenseRef-Proprietary
 
 jobs:
@@ -289,6 +294,27 @@ jobs:
             ANOMSTREAM_REF=${{ inputs.anomstream-ref }}
           outputs: type=local,dest=warden
 
+      # The bridge to the customer's HSM, built for glibc because it loads the
+      # vendor's PKCS#11 module, from its Dockerfile's export stage so the
+      # tarball and the bridge image ship the same bytes.
+      - name: Build PKCS#11 bridge binary
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        env:
+          DOCKER_BUILD_SUMMARY: false
+        with:
+          context: src
+          file: src/Dockerfile.pkcs11-bridge
+          target: binaries
+          push: false
+          provenance: false
+          sbom: false
+          build-args: |
+            OSS_REPO=${{ env.OSS_REPO_URL }}
+            OSS_REF=${{ inputs.oss-ref }}
+            ANOMSTREAM_REPO=${{ env.ANOMSTREAM_REPO_URL }}
+            ANOMSTREAM_REF=${{ inputs.anomstream-ref }}
+          outputs: type=local,dest=pkcs11-bridge
+
       - name: Create release tarball
         env:
           VERSION: ${{ inputs.version }}
@@ -302,8 +328,9 @@ jobs:
           install -m 0755 binaries/ebpfsentinel-enterprise-agent "${STAGING}/"
           install -m 0755 binaries/ebpfsentinel-license "${STAGING}/"
           install -m 0755 warden/enterprise-warden "${STAGING}/"
+          install -m 0755 pkcs11-bridge/ebpfsentinel-pkcs11-bridge "${STAGING}/"
           # The layout is the one `dist/install.sh` reads: the kernel programs
-          # under `ebpf/`, the default configuration, both systemd units, and
+          # under `ebpf/`, the default configuration, the systemd units, and
           # the AppArmor profile and sysctl drop-in it installs on hosts that
           # gate unprivileged user namespaces.
           if [ -z "$(ls -A binaries/ebpf)" ]; then
@@ -314,6 +341,7 @@ jobs:
           install -m 0644 src/config/ebpfsentinel.yaml "${STAGING}/"
           install -m 0644 src/dist/ebpfsentinel-enterprise.service "${STAGING}/"
           install -m 0644 src/dist/ebpfsentinel-enterprise-warden.service "${STAGING}/"
+          install -m 0644 src/dist/ebpfsentinel-pkcs11-bridge.service "${STAGING}/"
           install -m 0755 src/dist/install.sh "${STAGING}/"
           cp -a src/dist/apparmor.d "${STAGING}/"
           cp -a src/dist/sysctl.d "${STAGING}/"
@@ -375,6 +403,10 @@ jobs:
               echo "The agent and the licence tool in this directory use this module"
               echo "for TLS, hashing and signatures. The warden opens no TLS connection and"
               echo "verifies no signature; it is the same binary as in the standard edition."
+              echo "The PKCS#11 bridge, the same binary in both editions, signs, wraps and"
+              echo "unwraps inside the customer's token, under that token's own validation;"
+              echo "it computes the SHA-256 or SHA-384 digest an ECDSA signature covers"
+              echo "outside this module, and nothing else."
             } > "${STAGING}/FIPS-MODULE.txt"
             chmod 0644 "${STAGING}/FIPS-MODULE.txt"
             # Part of the module stays under the OpenSSL and SSLeay licences,
@@ -397,8 +429,8 @@ jobs:
           # executables and an open-source agent beside them is a second
           # binary nobody should have to choose between.
           found="$(find "${STAGING}" -maxdepth 1 -type f -perm -u+x -printf '%f\n' | LC_ALL=C sort | tr '\n' ' ')"
-          if [ "${found}" != "ebpfsentinel-enterprise-agent ebpfsentinel-license enterprise-warden install.sh " ]; then
-            echo "::error::the tarball carries executables ${found}; expected the enterprise agent, the licence tool, the warden and install.sh"
+          if [ "${found}" != "ebpfsentinel-enterprise-agent ebpfsentinel-license ebpfsentinel-pkcs11-bridge enterprise-warden install.sh " ]; then
+            echo "::error::the tarball carries executables ${found}; expected the enterprise agent, the licence tool, the PKCS#11 bridge, the warden and install.sh"
             exit 1
           fi
           tar czf "${STAGING}.tar.gz" "${STAGING}"
@@ -462,7 +494,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        component: [agent, agent-fips, warden]
+        component: [agent, agent-fips, warden, pkcs11-bridge]
         platform: [linux/amd64, linux/arm64]
         include:
           - platform: linux/amd64
@@ -484,6 +516,11 @@ jobs:
             suffix: "-warden"
             title: eBPFsentinel Enterprise warden
             features: ""
+          - component: pkcs11-bridge
+            dockerfile: Dockerfile.pkcs11-bridge
+            suffix: "-pkcs11-bridge"
+            title: eBPFsentinel Enterprise PKCS#11 bridge
+            features: ""
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -495,7 +532,7 @@ jobs:
       # This repository, for the release signing public keys the agent image
       # compiles in, read the same way the tarball build reads them.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: matrix.component != 'warden'
+        if: startsWith(matrix.component, 'agent')
         with:
           path: release
 
@@ -504,12 +541,12 @@ jobs:
       # refuses every licence the issuer signs. Fails while policy/keys holds
       # no licence key, which is right for a release build.
       - name: Refuse licence keys policy/keys does not publish
-        if: matrix.component != 'warden'
+        if: startsWith(matrix.component, 'agent')
         run: bash release/scripts/check-embedded-licence-keys.sh release/policy/keys src
 
       - name: Read the release signing keys
         id: release-keys
-        if: matrix.component != 'warden'
+        if: startsWith(matrix.component, 'agent')
         # Assigned first: a substitution inside `echo` would hide its failure.
         run: |
           pairs="$(bash release/scripts/signing-keys.sh release/policy/keys release-signing)"
@@ -517,7 +554,7 @@ jobs:
 
       - name: Read the content signing keys
         id: content-keys
-        if: matrix.component != 'warden'
+        if: startsWith(matrix.component, 'agent')
         run: |
           pairs="$(bash release/scripts/signing-keys.sh release/policy/keys content-signing)"
           echo "pairs=${pairs}" >> "$GITHUB_OUTPUT"
@@ -569,7 +606,7 @@ jobs:
           # the signature over its digest covers.
           labels: |
             org.opencontainers.image.title=${{ matrix.title }}
-            org.opencontainers.image.description=${{ matrix.component == 'agent' && env.IMAGE_DESCRIPTION || matrix.component == 'agent-fips' && env.FIPS_DESCRIPTION || env.WARDEN_DESCRIPTION }} (${{ env.PLATFORM_ARCH }})
+            org.opencontainers.image.description=${{ matrix.component == 'agent' && env.IMAGE_DESCRIPTION || matrix.component == 'agent-fips' && env.FIPS_DESCRIPTION || matrix.component == 'warden' && env.WARDEN_DESCRIPTION || env.PKCS11_DESCRIPTION }} (${{ env.PLATFORM_ARCH }})
             ${{ matrix.component == 'agent-fips' && format('io.ebpfsentinel.crypto.module={0}', env.FIPS_MODULE) || '' }}
             ${{ matrix.component == 'agent-fips' && format('io.ebpfsentinel.crypto.validation={0}', env.FIPS_CERTIFICATE) || '' }}
             org.opencontainers.image.version=${{ inputs.version }}
@@ -588,25 +625,27 @@ jobs:
           file: src/${{ matrix.dockerfile }}
           platforms: ${{ matrix.platform }}
           # The agent takes the signed objects, the warden the certificate in
-          # them; each Dockerfile names the stage the context replaces.
+          # them; each Dockerfile names the stage the context replaces. The
+          # bridge loads no eBPF and takes neither.
           build-contexts: |
-            ${{ matrix.component != 'warden' && 'ebpf-out' || 'loader-cert' }}=signed-ebpf
+            ${{ startsWith(matrix.component, 'agent') && 'ebpf-out=signed-ebpf' || matrix.component == 'warden' && 'loader-cert=signed-ebpf' || '' }}
           push: ${{ inputs.push }}
           provenance: false
           sbom: false
           # The endpoint and both key families go to the agent only: the
-          # warden brokers eBPF loads, sends no heartbeat, verifies no manifest
-          # and applies no content, so passing any of them there would be an
-          # argument its Dockerfile does not declare.
+          # warden brokers eBPF loads and the bridge talks to a token; neither
+          # sends a heartbeat, verifies a manifest or applies content, so
+          # passing any of them there would be an argument its Dockerfile does
+          # not declare.
           build-args: |
             VERSION=${{ inputs.version }}
             OSS_REPO=${{ env.OSS_REPO_URL }}
             OSS_REF=${{ inputs.oss-ref }}
             ANOMSTREAM_REPO=${{ env.ANOMSTREAM_REPO_URL }}
             ANOMSTREAM_REF=${{ inputs.anomstream-ref }}
-            ${{ matrix.component != 'warden' && format('TELEMETRY_ENDPOINT={0}', vars.TELEMETRY_ENDPOINT) || '' }}
-            ${{ matrix.component != 'warden' && format('RELEASE_SIGNING_KEYS={0}', steps.release-keys.outputs.pairs) || '' }}
-            ${{ matrix.component != 'warden' && format('CONTENT_SIGNING_KEYS={0}', steps.content-keys.outputs.pairs) || '' }}
+            ${{ startsWith(matrix.component, 'agent') && format('TELEMETRY_ENDPOINT={0}', vars.TELEMETRY_ENDPOINT) || '' }}
+            ${{ startsWith(matrix.component, 'agent') && format('RELEASE_SIGNING_KEYS={0}', steps.release-keys.outputs.pairs) || '' }}
+            ${{ startsWith(matrix.component, 'agent') && format('CONTENT_SIGNING_KEYS={0}', steps.content-keys.outputs.pairs) || '' }}
             ${{ matrix.component == 'agent-fips' && format('CARGO_FEATURES={0}', matrix.features) || '' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
@@ -630,6 +669,8 @@ jobs:
       agent_digest: ${{ steps.manifests.outputs.agent_digest }}
       warden_image: ${{ steps.manifests.outputs.warden_image }}
       warden_digest: ${{ steps.manifests.outputs.warden_digest }}
+      pkcs11_image: ${{ steps.manifests.outputs.pkcs11_image }}
+      pkcs11_digest: ${{ steps.manifests.outputs.pkcs11_digest }}
       fips_image: ${{ steps.manifests.outputs.fips_image }}
       fips_digest: ${{ steps.manifests.outputs.fips_digest }}
     steps:
@@ -647,18 +688,21 @@ jobs:
           VERSION: ${{ inputs.version }}
           AGENT_IMAGE: ${{ env.IMAGE }}
           WARDEN_IMAGE: ${{ env.WARDEN_IMAGE }}
+          PKCS11_IMAGE: ${{ env.PKCS11_IMAGE }}
           FIPS_IMAGE: ${{ env.FIPS_IMAGE }}
           AGENT_DESCRIPTION: ${{ env.IMAGE_DESCRIPTION }}
           WARDEN_DESCRIPTION: ${{ env.WARDEN_DESCRIPTION }}
+          PKCS11_DESCRIPTION: ${{ env.PKCS11_DESCRIPTION }}
           FIPS_DESCRIPTION: ${{ env.FIPS_DESCRIPTION }}
           SOURCE: https://github.com/${{ env.COMPONENT_REPO }}
           LICENSE: ${{ env.LICENSE }}
         run: |
           set -euo pipefail
-          for component in agent warden fips; do
+          for component in agent warden pkcs11 fips; do
             case "$component" in
               agent)  image="${AGENT_IMAGE}";  description="${AGENT_DESCRIPTION}" ;;
               warden) image="${WARDEN_IMAGE}"; description="${WARDEN_DESCRIPTION}" ;;
+              pkcs11) image="${PKCS11_IMAGE}"; description="${PKCS11_DESCRIPTION}" ;;
               fips)   image="${FIPS_IMAGE}";   description="${FIPS_DESCRIPTION}" ;;
             esac
 
@@ -693,6 +737,13 @@ jobs:
         with:
           subject-name: ${{ steps.manifests.outputs.warden_image }}
           subject-digest: ${{ steps.manifests.outputs.warden_digest }}
+          push-to-registry: true
+
+      - name: Attest PKCS#11 bridge build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ steps.manifests.outputs.pkcs11_image }}
+          subject-digest: ${{ steps.manifests.outputs.pkcs11_digest }}
           push-to-registry: true
 
       - name: Attest FIPS agent build provenance
@@ -746,9 +797,10 @@ jobs:
           ARCH: ${{ matrix.arch }}
           SUFFIX: ${{ matrix.suffix }}
           # The FIPS tarball is held to the FIPS agent image and to the one
-          # warden image both editions run.
+          # warden and PKCS#11 bridge images both editions run.
           AGENT_REF: ${{ matrix.flavor == 'fips' && needs.create-manifest.outputs.fips_image || needs.create-manifest.outputs.agent_image }}@${{ matrix.flavor == 'fips' && needs.create-manifest.outputs.fips_digest || needs.create-manifest.outputs.agent_digest }}
           WARDEN_REF: ${{ needs.create-manifest.outputs.warden_image }}@${{ needs.create-manifest.outputs.warden_digest }}
+          PKCS11_REF: ${{ needs.create-manifest.outputs.pkcs11_image }}@${{ needs.create-manifest.outputs.pkcs11_digest }}
         run: |
           set -euo pipefail
           staging="ebpfsentinel-enterprise${SUFFIX}-${VERSION}-linux-${ARCH}"
@@ -773,6 +825,7 @@ jobs:
           compare "$AGENT_REF" ebpfsentinel-enterprise-agent
           compare "$AGENT_REF" ebpfsentinel-license
           compare "$WARDEN_REF" enterprise-warden
+          compare "$PKCS11_REF" ebpfsentinel-pkcs11-bridge
           exit "$mismatch"
 
   sign:
@@ -799,6 +852,18 @@ jobs:
       image: ${{ needs.create-manifest.outputs.warden_image }}
       digest: ${{ needs.create-manifest.outputs.warden_digest }}
 
+  sign-pkcs11-bridge:
+    name: Sign PKCS#11 bridge image
+    needs: [create-manifest, compare-image-binaries]
+    permissions:
+      id-token: write
+      packages: write
+      contents: read
+    uses: ebpfsentinel/ebpfsentinel-release/.github/workflows/sign-image.yml@v1
+    with:
+      image: ${{ needs.create-manifest.outputs.pkcs11_image }}
+      digest: ${{ needs.create-manifest.outputs.pkcs11_digest }}
+
   sign-fips:
     name: Sign FIPS agent image
     needs: [create-manifest, compare-image-binaries]
@@ -813,7 +878,7 @@ jobs:
 
   # ── Helm chart, stamped with the version of the images it deploys ──
   #
-  # The chart points at the agent and warden images above, so it carries the
+  # The chart points at the agent, warden and bridge images above, so it carries the
   # same version and ships in the same run rather than behind a tag of its own.
   helm:
     name: Helm chart

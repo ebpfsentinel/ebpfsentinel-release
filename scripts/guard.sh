@@ -454,7 +454,7 @@ for f in sorted(glob.glob(".github/workflows/*.yml")):
 ent = open(".github/workflows/build-enterprise.yml").read()
 if "ebpf-out=signed-ebpf" not in ent:
     problems.append("build-enterprise.yml: the enterprise agent does not take the signed objects as its `ebpf-out` context")
-if "'loader-cert'" not in ent:
+if "loader-cert=signed-ebpf" not in ent:
     problems.append("build-enterprise.yml: the enterprise warden does not take the release certificate as its `loader-cert` context")
 cut = load(".github/workflows/cut-release.yml")["jobs"]
 for job in ("ebpfsentinel", "enterprise"):
@@ -672,7 +672,7 @@ if not compare:
     problems.append("build-enterprise.yml has no compare-image-binaries job")
 else:
     script = "\n".join(str(s.get("run", "")) for s in compare.get("steps") or [])
-    for binary in ("ebpfsentinel-enterprise-agent", "ebpfsentinel-license", "enterprise-warden"):
+    for binary in ("ebpfsentinel-enterprise-agent", "ebpfsentinel-license", "enterprise-warden", "ebpfsentinel-pkcs11-bridge"):
         if f" {binary}" not in script:
             problems.append(f"compare-image-binaries does not compare {binary}")
     if set((compare.get("strategy") or {}).get("matrix", {}).get("arch") or []) != {"amd64", "arm64"}:
@@ -684,14 +684,14 @@ else:
 build = jobs.get("build-release") or {}
 if set((build.get("strategy") or {}).get("matrix", {}).get("flavor") or []) != {"standard", "fips"}:
     problems.append("build-release does not cut both editions (standard, fips)")
-for job in ("sign", "sign-warden", "sign-fips"):
+for job in ("sign", "sign-warden", "sign-pkcs11-bridge", "sign-fips"):
     if "compare-image-binaries" not in (jobs.get(job, {}).get("needs") or []):
         problems.append(f"job {job} signs an image without waiting for compare-image-binaries")
 if problems:
     for p in problems:
         print("  FAIL:", p)
     sys.exit(1)
-print("  PASS: three executables compared per edition and architecture before any image is signed")
+print("  PASS: four executables compared per edition and architecture before any image is signed")
 PY6
 [ $? -eq 0 ] || fail=1
 

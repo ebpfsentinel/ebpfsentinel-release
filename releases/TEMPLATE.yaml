@@ -69,6 +69,7 @@ components:
     image:
       - ghcr.io/ebpfsentinel/ebpfsentinel-enterprise
       - ghcr.io/ebpfsentinel/ebpfsentinel-enterprise-warden
+      - ghcr.io/ebpfsentinel/ebpfsentinel-enterprise-pkcs11-bridge
       - ghcr.io/ebpfsentinel/ebpfsentinel-enterprise-fips
     binaries:
       - name: ebpfsentinel-enterprise-agent
@@ -80,9 +81,12 @@ components:
       - name: enterprise-warden
         tarball: "ebpfsentinel-enterprise-{version}-linux-{arch}.tar.gz"
         arches: [amd64, arm64]
+      - name: ebpfsentinel-pkcs11-bridge
+        tarball: "ebpfsentinel-enterprise-{version}-linux-{arch}.tar.gz"
+        arches: [amd64, arm64]
       # The FIPS edition, built from the same commit with the agent's `fips`
-      # feature: the agent and the licence tool link the validated AWS-LC FIPS
-      # module, the warden is the standard one. Measured under its own names
+      # feature: the agent and the licence tool link the AWS-LC FIPS module,
+      # the warden and the PKCS#11 bridge are the standard ones. Measured under its own names
       # (`<binary>-fips-<arch>`).
       - name: ebpfsentinel-enterprise-agent
         variant: fips
@@ -93,6 +97,10 @@ components:
         tarball: "ebpfsentinel-enterprise-fips-{version}-linux-{arch}.tar.gz"
         arches: [amd64, arm64]
       - name: enterprise-warden
+        variant: fips
+        tarball: "ebpfsentinel-enterprise-fips-{version}-linux-{arch}.tar.gz"
+        arches: [amd64, arm64]
+      - name: ebpfsentinel-pkcs11-bridge
         variant: fips
         tarball: "ebpfsentinel-enterprise-fips-{version}-linux-{arch}.tar.gz"
         arches: [amd64, arm64]
