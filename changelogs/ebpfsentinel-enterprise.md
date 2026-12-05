@@ -185,7 +185,7 @@ First public release of the enterprise layer. Everything below is new relative t
 
 - **Licence feature `exploit-mitigations`**, sold from Professional: a signed set of compensating controls, published as the fifth kind of the content channel, one entry per flaw on the exploited catalogue whose public exploit depends on one act a host rule can refuse. An entry is offered only on a node whose scanner finding names its flaw, arrives in shadow, and is put in force per node, group or fleet through the configuration path (four-eyes approval and freeze windows apply); the finding stays open beside it
 - **`GET /api/v1/vulnerabilities/mitigations`** (viewer, `config:read`) and `ebpfsentinel-enterprise-agent flows mitigations`: the mitigations the node's findings call for, with the mode and shadow reading of each rule. Not mounted without the feature
-- **Each entry carries its proof**: an exploit refused and the legitimate use still working, two tests of the integration suite the entry names, which the build of the set refuses to ship without
+- **Each entry carries its proof**: an exploit refused and the legitimate use still working, two tests of the integration suite the entry names; a test refuses an entry whose tests are missing or whose rules are not in shadow, and the published copy must equal the proved one
 - **`GET /api/v1/host-rules/refusals`** served by the enterprise agent under `fleet-management`
 
 #### Build and test
