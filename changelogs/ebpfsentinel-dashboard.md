@@ -22,7 +22,8 @@ First public release of the dashboard. Entries describe the product as shipped; 
 - **Nonce-based CSP middleware** and security headers, with `connect-src` scoped to self plus the OIDC issuer
 - **Bearer auth required on `/metrics`**
 - **Helm chart** with security hardening, and a distroless image
-- **Tauri 2 desktop console** build
+- **Shared state in PostgreSQL**: sessions, revoked tokens, rollouts, seals and operator data live in one store; one replica holds a lease to ingest, seal and schedule while the others serve reads and take over when it lapses, and the chart refuses several replicas without a store
+- **Every console write recorded under its actor** in a trail a tenant can read
 
 #### Identity and access
 
@@ -69,30 +70,42 @@ First public release of the dashboard. Entries describe the product as shipped; 
 - **SOAR webhook CRUD** with licence gating
 - **Notification pipeline** for licence, quota and fleet events, with a bell, inbox, toasts and SMTP email
 - **Custom dashboard widget builder**: five widget types on a grid layout
-- **Multi-cluster aggregation backend** with a cluster picker
+- **Multi-cluster and federation screens**: clusters on one table, the federation hub read and changed per host
 - **Command palette** that runs actions as well as navigating, plus a search palette over every screen
-- **White-label multi-brand theming per tenant**, rendered from the assets the server serves
 - **Charter design tokens** with density modes, a three-tier sidebar and a contextual topbar
-- **Charts** on ApexCharts, with value scales, time axes, mean lines and a mark on the latest sample
+- **One chart component** with severity tones, reference lines, stacked bars and a table twin holding the same figures
 - **Accessibility**: WCAG 2.2 AA pass, focus trap, spoken state on status chips
 - **Responsive below 1000px** with a nav drawer and folding tables
 - **Loading and empty states** given their own treatment rather than a grey sentence
 - **Per-route error boundaries** with a client panic uplink
 - **TPM attestation verifier** (licence feature `tpm-attestation`): enrols each node's attestation key behind a credential only its TPM releases, checks the endorsement certificate against the manufacturer roots a tenant administrator uploads, reads a quote every 15 minutes and on demand, and judges it: signature, nonce, PCR replay, boot chain against the acknowledged reference, every program digest against the release measurements, IMA for the agent and the warden. The `/tpm-attestation` screen lists untrusted nodes first with their reasons, and the overview counts them
 
+- **Rail grouped by job** with tabs under each page heading, a tenant switcher that searches name and id, an account menu, light and dark themes kept with the operator's account
+- **YAML configuration editor** checked by the agent as it is typed, each fault on its line, the write diffed before it is confirmed and reported section by section; a section the agent applies only after a restart is said so and halts a canary rollout
+- **Agent upgrades** rolled out through canary and watch, with release advisories per host
+- **Cases**: alerts grouped into cases with a timeline, time to acknowledge and to resolve, evidence packs on the 24h and 72h marks exported as PDF and JSON
+- **Entity pages and incident graph**: everything about one entity as a timeline, process trees with connections as leaves, forensic freezes drawn as a graph, executable prevalence across the tenant's estate
+- **Threat hunting**: tenant-bound queries, saved and scheduled hunts
+- **Vulnerability findings** per estate from Trivy or Grype scanner reports, and the provider's rollup across tenants
+- **Service map** with round-trip p50 and p99 per edge, exposure diff per node, packet trace through one host's programs, SBOM reachability
+- **Response approval queue**, false-positive suppression until expiry, MITRE techniques nothing covers
+- **Governance**: NIS2 and DORA drafts, proven controls, attested nodes and a sealed audit record per tenant, each seal copied write-once to an S3 bucket under Object Lock
+- **Signed agent stop**: a protected agent is stopped only on a second administrator's approval; an agent gone silent with no signed stop heard is raised as critical
+- **MSSP views**: cross-tenant queue, policy templates and multi-cluster reports
+- **Screens gated as the price table gates**, a locked screen naming the licence feature it needs, agent quota checked against the highest licence
+
 #### Tooling
 
 - **Dual code generation**: `xtask emit-server-openapi` plus progenitor clients for the agent and the server, with `utoipa` annotations across the route surface
 - **Docker development loop** with hot reload
-- **Synthetic overview data** behind `EBPFSENTINEL_DEMO_DATA`
 
 ### Changed
 
 - Agent configuration is served by section and its editors are read-only, so the operator-managed document stays authoritative
-- The invented branding write path was dropped in favour of rendering what the server serves
 
 ### Security
 
+- Every agent token is cosigned with an ML-DSA-65 key published in the JWKS beside its Ed25519 one, and a token without its post-quantum half is refused
 - CSP `connect-src` scoped to self plus the OIDC issuer
 - `/metrics` requires bearer authentication
 - SSE malformed events are counted, never echoed back with their payload

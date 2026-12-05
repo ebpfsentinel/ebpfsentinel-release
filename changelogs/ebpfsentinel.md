@@ -38,6 +38,7 @@ Within each release, entries are grouped **Added → Changed → Fixed → Secur
 - **A signed apt and dnf repository** at `https://ebpfsentinel.github.io/ebpfsentinel-release`, rebuilt over the whole pool at each publication so every version ever published stays installable. The indexes and the rpms are signed with a repository key that signs nothing else, published as `ebpfsentinel.asc` and `ebpfsentinel.gpg` with its fingerprint in the release notes; the apt line pins it with `signed-by=` and the dnf repository file sets `repo_gpgcheck=1`
 - **A NixOS module** under `dist/nix/`, with a derivation over the published tarball and the units defined the way the packages define them, so a NixOS host is not a fourth deployment to reason about
 - **Three host profiles** - a home router, a single k3s node and a Proxmox host - shipped by the packages and the tarball at `share/ebpfsentinel/profiles/`. Each is a complete configuration with its reasoning in the comments, detection on and enforcement in alert mode, and each is parsed in CI by the agent's own parser
+- **Images and chart signed keyless**: the agent and warden images and the Helm chart are cosign-signed by the `ebpfsentinel-release` signing workflow, with an SPDX SBOM and a dated vulnerability scan attested on each image, and `policy/verify.sh image` in that repository checks one against the identity that signed it
 - **One uninstall path per install form**, `share/ebpfsentinel/uninstall.sh` with a `--purge` mode. It stops and disables both units, unpins the bpffs state so the programs are detached from every interface, refuses to delete files a package manager owns and prints the right `apt-get` or `dnf` command instead, and ends by listing what it deliberately left behind
 
 #### TPM evidence
@@ -105,7 +106,18 @@ Within each release, entries are grouped **Added → Changed → Fixed → Secur
 - **The gRPC listener now enforces `pq_mode: require` instead of silently ignoring it.** Its TLS was built from the process-wide provider, which carries the permissive outbound ordering, so a listener configured to require the hybrid group still completed classical handshakes. The listener terminates TLS itself and builds its key exchange from the configured mode, the way the REST listener always did
 - **Cross-connection payload disclosure in L7 events (`tc-ids`).** The ring-buffer reservation was not zeroed before use, so a failed payload read submitted whatever the ring last held, under this packet's header and at this packet's length - userspace was handed another connection's bytes as if they belonged to this one. The reservation is now discarded on a failed read and the failure is counted
 
-## [2026.6.1] - 2026-06-16
+## Development history - never published
+
+The sections below were written during development under version numbers that
+were never tagged, built by the release pipeline or published, so no
+installation runs any of them. They are kept as the record of how the agent
+got here, not as releases: some of what they state was replaced afterwards
+(the kernel floor is 6.18, not the 6.9 or 6.6 they name), and the section
+above, `[Unreleased]`, is what the first published release will carry. A
+heading here names no version on purpose, so neither the aggregated release
+notes nor the portal's release index can mistake one for a release.
+
+## Development line 2026.6.1 (2026-06-16, never published)
 
 ### Added
 
@@ -219,7 +231,7 @@ Within each release, entries are grouped **Added → Changed → Fixed → Secur
 - **No error-detail leakage** in HTTP 500 bodies - logged server-side, generic message returned
 - **DoS guards**: reject overflowing Redis bulk length, bound STIX/JSON feed parsing to `max_iocs`, compile-time-safe DNS header bounds, runtime capture-id path-safety
 
-## [2026.3.2] - 2026-03-28
+## Development line 2026.3.2 (2026-03-28, never published)
 
 ### Added
 
@@ -345,7 +357,7 @@ Within each release, entries are grouped **Added → Changed → Fixed → Secur
 - **SHA validation**: corrected binary integrity version check
 - **LB ifindex path traversal**: interface name validated in load balancer resolver
 
-## [2026.3.1] - 2026-03-15
+## Development line 2026.3.1 (2026-03-15, never published)
 
 ### Added
 

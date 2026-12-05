@@ -32,12 +32,7 @@ First public release of the Kubernetes operator.
 
 #### Supply chain
 
-- **Images cosign-signed keyless** through the `ebpfsentinel-release` reusable workflow, for both the OSS and enterprise agent images
-
-### Changed
-
-- Requeue intervals expressed with `Duration::from_mins`
-- CI audits with the `cargo-audit` CLI instead of `rustsec/audit-check`
+- **The operator image and its Helm chart are cosign-signed keyless** by the `ebpfsentinel-release` signing workflow, with an SPDX SBOM and a dated vulnerability scan attested on the image, so a cluster admission policy can refuse an operator it cannot trace to a release
 
 ### Security
 
