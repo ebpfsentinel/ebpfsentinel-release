@@ -11,6 +11,11 @@ aggregated `CHANGELOG-<release>.md`. Nothing is fetched over the network, so a
 component whose section is missing fails the release rather than quietly
 publishing an empty one.
 
+`content.md` is not a component: it is the log of the content bundles
+[`publish-content.yml`](../.github/workflows/publish-content.yml) signs, one
+entry per `bundle_version`, and no release manifest names it
+([`../docs/CONTENT.md`](../docs/CONTENT.md)).
+
 ## Rules
 
 - Format is [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions

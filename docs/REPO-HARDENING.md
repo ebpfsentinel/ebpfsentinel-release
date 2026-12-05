@@ -46,6 +46,13 @@ Create a **ruleset** targeting tags matching `v*`:
 - Block deletions.
 - Require signed commits on the target.
 
+Create a second one, the same four rules, targeting tags matching
+`content-v*`. A content tag is the identity a content bundle is verified
+against and the only ref the `content-signing` environment releases its keys
+to, so whoever can create one can ask for a signature over a rule set. It is a
+separate namespace on purpose: `v*` is followed by every caller of the
+reusable signing workflows, and a content tag must never be mistaken for one.
+
 ```bash
 gh api repos/ebpfsentinel/ebpfsentinel-release/rulesets --jq '.[] | {name, target, enforcement}'
 ```
@@ -95,6 +102,28 @@ jobs:
 > verification-time repository pinning. The
 > operational workflows (`issue-measurements`, `issue-revocations`) are
 > low-frequency and human-triggered, so they take the approval.
+
+### The content-signing environment
+
+Content is cut far more often than a release is, so its pair lives apart from
+the release one and is released by a different rule.
+
+Create an Environment named `content-signing`:
+
+- **Required reviewers**: the release owners, as for `release-signing`.
+- **Wait timer**: 10 minutes.
+- **Deployment branches and tags**: tags matching `content-v*` only, never a
+  branch. `publish-content` signs only on `refs/tags/content-v<N>`, N being the
+  bundle it cuts, and refuses any other ref before it asks for a key; the
+  keyless identity a reader pins is that tag.
+- Hold `CONTENT_SIGNING_KEY_ED25519` and `CONTENT_SIGNING_KEY_MLDSA` here and
+  nowhere else: never at repository level and never in `release-signing`, and
+  no release key in this one. A key used every week must not be the key that
+  says what a binary is.
+
+Only the `sign` job of `publish-content` names it. The `cut` job before it
+builds the signer and the bundle with no secret and no OIDC token, so a dry run
+from a branch is possible and is handed nothing.
 
 ### Immutable releases stay off, deliberately
 

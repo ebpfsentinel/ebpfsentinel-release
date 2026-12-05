@@ -1,21 +1,20 @@
 # Cut a content bundle out of `content/`, dual-sign its manifest and attach a
 # keyless cosign bundle over the same bytes.
 #
-# This is the one artifact signed here that leaves the organisation. Everything
-# else this anchor signs is an image only we run; a content bundle is handed by
-# the portal to an entitled agent and carried into an enclave on a stick, so it
-# is signed twice and for two different readers:
+# A content bundle runs on customer nodes, so it is signed by this anchor with
+# everything else a customer runs. The portal hands it to an entitled agent and
+# an enclave takes it in on a stick, so it is signed twice and for two readers:
 #
 #   1. The content pair (Ed25519 + ML-DSA-65), which is what the agent checks.
-#      It is compiled into the agent from the published `policy/keys` files in
-#      `ebpfsentinel-release`, so an agent in an air-gapped enclave with no
-#      Fulcio, no transparency log and no clock to trust can still refuse a
-#      bundle nobody signed.
+#      It is compiled into the agent from the public halves in `policy/keys`,
+#      so an agent in an air-gapped enclave with no Fulcio, no transparency log
+#      and no clock to trust can still refuse a bundle nobody signed.
 #   2. A keyless cosign bundle over the same manifest bytes, which is what a
 #      person checks by hand before loading a bundle into a cluster. That is the
 #      half that carries an identity rather than a key, and it is the
-#      allow-list: the certificate names this workflow in this repository, and
-#      nothing else can claim it.
+#      allow-list: the certificate names this workflow in this repository on
+#      the bundle's own `content-v<bundle_version>` tag, and nothing else can
+#      claim it.
 #
 # Both halves are required, not one plus an extra. A bundle leaves here with
 # both or it does not leave: the portal serves neither half on its own, an
@@ -24,9 +23,19 @@
 # signature and the identity half proves who asked for it, and a reader who
 # cannot ask who published a rule set has no way to audit it after the fact.
 #
-# The private halves live here as secrets and nowhere else - never in
-# `ebpfsentinel-release`, which publishes the public halves and signs no
-# content, and never on a host serving HTTP.
+# Signing runs only on a `content-v<N>` tag, where N is the bundle version the
+# cutter computes, so the identity a reader pins names the exact bundle and a
+# branch, whose tip anybody with push moves, never signs. The namespace is not
+# `v*`: those tags are the pointers every caller of the reusable signing
+# workflows follows, and a content tag must never be mistaken for one. A dry run
+# cuts and validates from any ref and holds no key.
+#
+# Two jobs, so the one holding keys is short and gated. `cut` builds the signer
+# and the bundle with no secret and no OIDC token; `sign` runs in the
+# `content-signing` environment, which releases the content pair only to a
+# reviewed run on a `content-v*` tag. The release pair is never in that
+# environment and the content pair never in `release-signing`: a key used every
+# week must not be the key that says what a binary is.
 name: publish-content
 
 on:
@@ -47,7 +56,7 @@ on:
         default: main
         type: string
       dry-run:
-        description: "Cut and validate the bundle, sign nothing"
+        description: "Cut and validate the bundle, sign nothing (any ref; a signed run needs the content-v<N> tag)"
         required: false
         default: false
         type: boolean
@@ -62,13 +71,14 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  publish:
-    name: Cut & sign
+  cut:
+    name: Cut
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
-      id-token: write # keyless signature over the manifest bytes
       contents: read
+    outputs:
+      version: ${{ steps.cut.outputs.version }}
     steps:
       # Said before the checkouts, because `actions/checkout` reports a missing
       # token as "Input required and not supplied: token" and names neither the
@@ -78,7 +88,7 @@ jobs:
           TOKEN: ${{ secrets.SIBLING_READ_TOKEN }}
         run: |
           if [ -z "$TOKEN" ]; then
-            echo "::error::SIBLING_READ_TOKEN is unset; it is what reads ebpfsentinel-enterprise and ebpfsentinel-release"
+            echo "::error::SIBLING_READ_TOKEN is unset; it is what reads ebpfsentinel-enterprise"
             exit 1
           fi
 
@@ -107,16 +117,6 @@ jobs:
           path: src/anomstream
           token: ${{ secrets.SIBLING_READ_TOKEN || github.token }}
 
-      # The customer's anchor, for the public halves of the content pair. They
-      # are read here to verify what was just signed against what a customer
-      # verifies with: a signature that only checks out against the private half
-      # that made it has proved nothing about the key an agent carries.
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: ebpfsentinel/ebpfsentinel-release
-          path: src/ebpfsentinel-release
-          token: ${{ secrets.SIBLING_READ_TOKEN }}
-
       - name: Validate the content tree
         run: python3 scripts/cut-content-bundle.py --check
 
@@ -124,7 +124,7 @@ jobs:
         with:
           toolchain: stable
 
-      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.8.1
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: src/ebpfsentinel-enterprise
 
@@ -160,8 +160,80 @@ jobs:
           version="$(jq -r '.bundle_version' bundle/content-manifest.json)"
           echo "version=${version}" >> "$GITHUB_OUTPUT"
 
-      - name: Sign the manifest
+      # The tag is the identity a reader pins, so it must name this bundle and
+      # no other. A tag cut before the last bundle's manifest was committed
+      # computes the same number again and is refused here, before any key is
+      # asked for.
+      - name: Check the ref is this bundle's tag
         if: ${{ !inputs.dry-run }}
+        env:
+          VERSION: ${{ steps.cut.outputs.version }}
+        run: |
+          if [ "$GITHUB_REF" != "refs/tags/content-v${VERSION}" ]; then
+            echo "::error::a signed run is dispatched on refs/tags/content-v${VERSION}, the bundle it cuts; this one is on ${GITHUB_REF}"
+            exit 1
+          fi
+
+      - name: Say what a dry run proved
+        if: ${{ inputs.dry-run }}
+        env:
+          VERSION: ${{ steps.cut.outputs.version }}
+        run: |
+          {
+            echo "### Content bundle ${VERSION}, dry run"
+            echo
+            echo "The bundle was cut and validated and nothing was signed. A signed run is"
+            echo "dispatched on the tag \`content-v${VERSION}\`."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !inputs.dry-run }}
+        with:
+          name: content-cut-${{ github.run_id }}
+          path: |
+            bundle/
+            src/ebpfsentinel-enterprise/target/release/ebpfsentinel-license
+          if-no-files-found: error
+          retention-days: 1
+
+  sign:
+    name: Sign
+    needs: cut
+    if: ${{ !inputs.dry-run }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # Releases the content pair only to a reviewed run on a `content-v*` tag.
+    environment: content-signing
+    permissions:
+      id-token: write # keyless signature over the manifest bytes
+      contents: read
+    env:
+      VERSION: ${{ needs.cut.outputs.version }}
+    steps:
+      - name: Refuse any ref but this bundle's tag
+        run: |
+          if [ "$GITHUB_REF" != "refs/tags/content-v${VERSION}" ]; then
+            echo "::error::the content pair signs only on refs/tags/content-v${VERSION}; this run is on ${GITHUB_REF}"
+            exit 1
+          fi
+
+      # For the public halves of the content pair, read from the commit the tag
+      # names. A signature that only checks out against the private half that
+      # made it has proved nothing about the key an agent carries.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: content-cut-${{ github.run_id }}
+          path: cut
+
+      - name: Lay the cut out
+        run: |
+          mv cut/bundle bundle
+          install -m 0755 cut/src/ebpfsentinel-enterprise/target/release/ebpfsentinel-license ./ebpfsentinel-license
+          rm -rf cut
+
+      - name: Sign the manifest
         env:
           ED25519: ${{ secrets.CONTENT_SIGNING_KEY_ED25519 }}
           MLDSA: ${{ secrets.CONTENT_SIGNING_KEY_MLDSA }}
@@ -174,7 +246,7 @@ jobs:
           keys="$(mktemp -d)"
           printf '%s' "$ED25519" > "$keys/ed25519.key"
           printf '%s' "$MLDSA" > "$keys/mldsa.key"
-          src/ebpfsentinel-enterprise/target/release/ebpfsentinel-license sign-content \
+          ./ebpfsentinel-license sign-content \
             --input bundle/content-manifest.json \
             --signing-key "$keys/ed25519.key" \
             --pq-signing-key "$keys/mldsa.key" \
@@ -185,51 +257,38 @@ jobs:
       # here and the keys an agent carries fails this run rather than every
       # estate that fetches.
       - name: Verify the bundle the way an agent does
-        if: ${{ !inputs.dry-run }}
         run: |
-          keys=src/ebpfsentinel-release/policy/keys
-          src/ebpfsentinel-enterprise/target/release/ebpfsentinel-license verify-content \
+          keys=policy/keys
+          ./ebpfsentinel-license verify-content \
             --bundle bundle \
             --public-key "$keys/content-signing-ed25519.pub" \
             --pq-public-key "$keys/content-signing-mldsa.pub"
 
       - name: Install cosign
-        if: ${{ !inputs.dry-run }}
-        uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
 
       # Over the manifest, not over the tarball: the manifest is what names
       # every file and its digest, so a signature over it covers the contents
       # through the digests the agent already checks. A second signature over a
       # tarball would be a second thing to keep in step.
       - name: Attach a keyless bundle over the manifest
-        if: ${{ !inputs.dry-run }}
         run: |
           cosign sign-blob --yes \
             --bundle bundle/content-manifest.cosign.bundle \
             bundle/content-manifest.json
 
-      # The same command and the same pinned identity `policy/verify.sh` gives a
-      # reader, run here against what was just cut. A bundle that only verifies
-      # without an identity pinned is a bundle whose allow-list nobody tested,
-      # and the run that can still fix it is this one.
+      # The very command `policy/verify.sh` gives a reader, run here against
+      # what was just cut. A bundle that only verifies without an identity
+      # pinned is a bundle whose allow-list nobody tested, and the run that can
+      # still fix it is this one.
       - name: Verify the keyless half against the pinned identity
-        if: ${{ !inputs.dry-run }}
-        env:
-          ISSUER: https://token.actions.githubusercontent.com
-          IDENTITY: https://github.com/${{ github.repository_owner }}/ebpfsentinel-private-release/.github/workflows/publish-content.yml@refs/heads/main
-        run: |
-          cosign verify-blob \
-            --bundle bundle/content-manifest.cosign.bundle \
-            --certificate-oidc-issuer "$ISSUER" \
-            --certificate-identity "$IDENTITY" \
-            bundle/content-manifest.json
+        run: ./policy/verify.sh content bundle
 
       # A signed run packages both halves or nothing. The archive is what the
       # portal uploads, so a half missing here is a half missing in every
       # estate, discovered by whoever tries to audit a rule set rather than by
       # us.
       - name: Check both halves are there
-        if: ${{ !inputs.dry-run }}
         run: |
           missing=0
           for f in content-manifest.sig content-manifest.cosign.bundle; do
@@ -242,16 +301,15 @@ jobs:
 
       - name: Package
         run: |
-          version="${{ steps.cut.outputs.version }}"
-          tar -czf "ebpfsentinel-content-${version}.tar.gz" -C bundle .
-          sha256sum "ebpfsentinel-content-${version}.tar.gz" > SHA256SUMS
+          tar -czf "ebpfsentinel-content-${VERSION}.tar.gz" -C bundle .
+          sha256sum "ebpfsentinel-content-${VERSION}.tar.gz" > SHA256SUMS
           cat SHA256SUMS
 
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v5.0.0
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: content-bundle-${{ steps.cut.outputs.version }}
+          name: content-bundle-${{ env.VERSION }}
           path: |
-            ebpfsentinel-content-${{ steps.cut.outputs.version }}.tar.gz
+            ebpfsentinel-content-${{ env.VERSION }}.tar.gz
             SHA256SUMS
           if-no-files-found: error
           retention-days: 90
@@ -259,13 +317,10 @@ jobs:
       - name: What happens next
         run: |
           {
-            echo "### Content bundle ${{ steps.cut.outputs.version }}"
+            echo "### Content bundle ${VERSION}"
             echo
-            if [ "${{ inputs.dry-run }}" = "true" ]; then
-              echo "Dry run: the bundle was cut and validated and nothing was signed."
-            else
-              echo "Signed with the content pair and with a keyless bundle over the same manifest bytes."
-            fi
+            echo "Signed with the content pair and with a keyless bundle over the same manifest bytes,"
+            echo "under the identity of this workflow on refs/tags/content-v${VERSION}."
             echo
             echo "Before this bundle is served:"
             echo

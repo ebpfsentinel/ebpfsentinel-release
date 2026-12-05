@@ -92,7 +92,7 @@ python3 ../scripts/cut-content-bundle.py --self-test        # prove the refusals
 
 In anger it is the `publish-content` workflow, which cuts the same bundle, signs
 the manifest with the content pair and attaches a keyless bundle over the same
-bytes. See [`../docs/PUBLISHING.md`](../docs/PUBLISHING.md).
+bytes. See [`../docs/CONTENT.md`](../docs/CONTENT.md).
 
 The manifest is generated, never written by hand: every digest, every byte count
 and the bundle version itself are read off what is actually being shipped.

@@ -12,6 +12,7 @@ release run here.
 
 - **Cutting a release**: [`docs/RELEASES.md`](docs/RELEASES.md)
 - **Release notes, per component**: [`changelogs/`](changelogs/README.md)
+- **Content bundles (rules, patterns, models, TLS offsets)**: [`docs/CONTENT.md`](docs/CONTENT.md), sets in [`content/`](content/README.md)
 - **apt and dnf repositories**: [`docs/PACKAGE-REPOSITORY.md`](docs/PACKAGE-REPOSITORY.md)
 - **Consumer enforcement runbook**: [`docs/CONSUMER-ENFORCEMENT.md`](docs/CONSUMER-ENFORCEMENT.md)
 - **Consumer verification**: [`policy/cosign-public.md`](policy/cosign-public.md)
@@ -35,6 +36,8 @@ Operational workflows run from here, not from product repos:
 | [`.github/workflows/issue-measurements.yml`](.github/workflows/issue-measurements.yml) | dual-sign the release measurements manifest, aggregate changelog + SBOMs, driven by the same manifest |
 | [`.github/workflows/issue-revocations.yml`](.github/workflows/issue-revocations.yml) | publish the dual-signed revocation list |
 | [`.github/workflows/publish-package-repository.yml`](.github/workflows/publish-package-repository.yml) | rebuild and publish the signed apt and dnf repositories over the release's packages ([`docs/PACKAGE-REPOSITORY.md`](docs/PACKAGE-REPOSITORY.md)) |
+| [`.github/workflows/publish-content.yml`](.github/workflows/publish-content.yml) | cut a content bundle from [`content/`](content/README.md), dual-sign its manifest with the content pair and attach a keyless bundle, only on the bundle's own `content-v<N>` tag ([`docs/CONTENT.md`](docs/CONTENT.md)) |
+| [`.github/workflows/build-tls-offsets.yml`](.github/workflows/build-tls-offsets.yml) | resolve and prove the TLS offset catalogue over the images in [`tls-offsets/`](tls-offsets/README.md); signs nothing |
 | [`.github/workflows/acceptance.yml`](.github/workflows/acceptance.yml) | prove tamper is rejected at every layer |
 | [`.github/workflows/guard.yml`](.github/workflows/guard.yml) | fail the PR when a repo invariant drifts ([`scripts/guard.sh`](scripts/guard.sh)) |
 | [`.github/workflows/surfaces.yml`](.github/workflows/surfaces.yml) | fail when a value of a published chart is read by no template, set by no values.yaml or named by no docs page ([`scripts/audit-chart-values.py`](scripts/audit-chart-values.py), judgements in [`policy/chart-values.toml`](policy/chart-values.toml)) |
