@@ -47,6 +47,13 @@ Within each release, entries are grouped **Added → Changed → Fixed → Secur
 - **Reported per host**: `tpm_quote` and `ima_executables` in `GET /api/v1/ebpf/kernel-features`
 - **Deployment**: compose gives `/dev/tpmrm0` to the warden alone; the chart's `attestation.tpm.enabled`, `pcr` and `deviceResource` request the TPM from a device plugin and refuse to render without one. Tested on swtpm; low-range endorsement key templates only
 
+#### Host rules refused in the kernel
+
+- **`then: [refuse]`**: a host rule can have the kernel refuse with `EPERM`, before it happens, an exec (`process.starts`), a connect (`process.connects`), a bind (`process.listens`), a chroot (`process.chroots`) or the bind of an `AF_ALG` crypto socket (`crypto_socket.binds`). A refusal always alerts; it is refused at load beside `kill_process`, beside `followed_by` and on any other intention. In shadow by default, counting what it would have refused
+- **Two new intentions**, `process.chroots` (`exe`, `uid`, `path`) and `crypto_socket.binds` (`exe`, `uid`, `algorithm_type`, `algorithm`), read by the same program even when a rule only alerts
+- **`lsm-host-refuse`**: the BPF LSM program deciding at `bprm_check_security`, `socket_connect`, `socket_bind` and `path_chroot`. Needs `bpf` in `lsm=`; elsewhere the raw `sys_enter` tracepoint reports the act once made and a rule in force stops the process after it where `response.kill_process.enabled` is `true`. `ebpfsentinel-agent ebpf host-check` answers per host
+- **Reading it**: `GET /api/v1/host-rules/refusals` and `ebpfsentinel-agent host-rules refusals` say which mechanism decides on the node and, per rule, what was refused, what would have been and the alerts lost; `ebpfsentinel_host_refusals_total{rule,outcome}`
+
 ### Changed
 
 #### Kernel floor 6.18, capabilities probed per host

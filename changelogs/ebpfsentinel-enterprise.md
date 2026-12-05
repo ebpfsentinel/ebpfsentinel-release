@@ -181,6 +181,13 @@ First public release of the enterprise layer. Everything below is new relative t
 
 - **The open-source TPM evidence routes and verbs** served by the enterprise agent with no licence: `GET /api/v1/attestation/quote`, `GET /api/v1/attestation/enrolment` (viewer, `config:read`) and `POST /api/v1/attestation/activate-credential` (admin, `config:write`), and `ebpfsentinel-enterprise-agent attestation quote|enrolment|activate-credential`. The console's verifier judging them is licence feature `tpm-attestation`, sold with Critical
 
+#### Exploit mitigations
+
+- **Licence feature `exploit-mitigations`**, sold from Professional: a signed set of compensating controls, published as the fifth kind of the content channel, one entry per flaw on the exploited catalogue whose public exploit depends on one act a host rule can refuse. An entry is offered only on a node whose scanner finding names its flaw, arrives in shadow, and is put in force per node, group or fleet through the configuration path (four-eyes approval and freeze windows apply); the finding stays open beside it
+- **`GET /api/v1/vulnerabilities/mitigations`** (viewer, `config:read`) and `ebpfsentinel-enterprise-agent flows mitigations`: the mitigations the node's findings call for, with the mode and shadow reading of each rule. Not mounted without the feature
+- **Each entry carries its proof**: an exploit refused and the legitimate use still working, two tests of the integration suite the entry names, which the build of the set refuses to ship without
+- **`GET /api/v1/host-rules/refusals`** served by the enterprise agent under `fleet-management`
+
 #### Build and test
 
 - **Vendored Vectorscan build** with auto-download, and a distroless static-binary Dockerfile
