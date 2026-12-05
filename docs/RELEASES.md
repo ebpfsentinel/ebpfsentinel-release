@@ -271,6 +271,15 @@ them changed. The manifest is what states which versions belong together, and
    version each host reports and says which host runs a version a newer
    release fixes, naming the advisory and the release.
 
+8. **Freeze the documentation for it.** Once the manifest is `stable`, run
+   `npm run version:cut -- <version>` in `ebpfsentinel-docs`, with the
+   product trees checked out at the manifest's refs, and commit
+   `versions.json`, `versioned_docs/` and `versioned_sidebars/`. Its CI
+   (`check:doc-versions`) fails while a stable manifest has no snapshot. The
+   docs deploy to `docs.ebpfsentinel.io` lands before the website's next
+   deploy: the website refuses to publish while a docs page it links does not
+   answer.
+
 If one component fails to build, fix it, update its `ref` in the manifest, and
 re-run `cut-release` with `only: <component>` rather than rebuilding the whole
 set.

@@ -140,7 +140,10 @@ components:
 # ask first, and the ones that fail at load time rather than at install time.
 compatibility:
   kernel_min: "6.18"
-  kubernetes: ">=1.30, <=1.34"
+  # The floor both charts declare as kubeVersion. No upper bound is written
+  # that no lane measured: the operator lanes run kind v1.32, and a release
+  # that has run a newer one states it in notes.
+  kubernetes: ">=1.30"
   notes: >-
     Rootless deployment additionally requires, on nodes that restrict
     unprivileged user namespaces through AppArmor (Ubuntu 24.04 and later),
