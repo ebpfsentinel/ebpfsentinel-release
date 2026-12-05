@@ -58,9 +58,9 @@ jobs:
           path: src
           token: ${{ secrets.SIBLING_READ_TOKEN || github.token }}
 
-      # Stamps the workspace Cargo.toml files and the README `cargo add`
-      # snippets, so the gates run against the tree that will actually be
-      # published rather than against the 0.0.0-dev placeholder.
+      # Stamps the workspace Cargo.toml files (the README carries no version),
+      # so the gates run against the tree that will actually be published
+      # rather than against the 0.0.0-dev placeholder.
       - uses: ./src/.github/actions/stamp-version
         with:
           version: ${{ inputs.version }}
@@ -85,9 +85,9 @@ jobs:
       # no_std compatibility is a published promise of these crates, and it
       # breaks silently: a std-only dependency added under a default feature
       # compiles fine everywhere else.
-      - name: cargo test (no default features)
-        working-directory: src
-        run: cargo test --workspace --no-default-features
+      - uses: ./src/.github/actions/no-std-gate
+        with:
+          working-directory: src
 
       - name: Install cargo-audit and cargo-deny
         # Pinned so a new release of either tool cannot change what this gate
