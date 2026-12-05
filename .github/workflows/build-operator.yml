@@ -21,6 +21,14 @@ on:
         description: "Commit sha in ebpfsentinel/ebpfsentinel-operator to build"
         required: true
         type: string
+      agent-version:
+        description: "Agent release (YYYY.M.X) an agent or warden image runs when its resource names no tag"
+        required: true
+        type: string
+      enterprise-version:
+        description: "Enterprise release (YYYY.M.X) an enterprise or PKCS#11 bridge image runs when its resource names no tag"
+        required: true
+        type: string
       push:
         description: "Push images to GHCR (off for a dry run)"
         required: false
@@ -38,35 +46,46 @@ env:
   LICENSE: LicenseRef-Proprietary
 
 jobs:
+  # One image per architecture, each on a runner of its own: the builder
+  # stage compiles the whole workspace, which under emulation costs an hour
+  # per release. The multi-arch index is put together below.
   build-and-push:
-    name: Build and push
-    runs-on: ubuntu-latest
+    name: Build and push (${{ matrix.platform }})
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     permissions:
       contents: read
       packages: write
-    outputs:
-      digest: ${{ steps.build.outputs.digest }}
-      # Through a step rather than straight from `env`: the env context is not
-      # available in job outputs.
-      image: ${{ steps.names.outputs.image }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux/amd64
+            runner: ubuntu-latest
+          - platform: linux/arm64
+            runner: ubuntu-24.04-arm
     steps:
-      - name: Image name
-        id: names
-        env:
-          IMAGE: ${{ env.IMAGE }}
-        run: echo "image=${IMAGE}" >> "$GITHUB_OUTPUT"
-
       # Before the registry login: a malformed version would otherwise be
-      # discovered only after the image had been pushed under a bad tag.
-      - name: Validate version
+      # discovered only after the image had been pushed under a bad tag. The
+      # agent and enterprise releases are compiled in as the tag an agent,
+      # warden or bridge image runs when its resource names none, so a
+      # manifest that does not carry both components cannot cut an operator.
+      - name: Validate versions
         env:
           VERSION: ${{ inputs.version }}
+          AGENT_VERSION: ${{ inputs.agent-version }}
+          ENTERPRISE_VERSION: ${{ inputs.enterprise-version }}
         run: |
-          if ! echo "$VERSION" | grep -qE '^[0-9]{4}\.[1-9][0-9]?\.[0-9]+$'; then
-            echo "::error::Invalid version format: $VERSION (expected YYYY.M.X)"
-            exit 1
-          fi
+          status=0
+          for pair in "version=$VERSION" "agent-version=$AGENT_VERSION" "enterprise-version=$ENTERPRISE_VERSION"; do
+            name="${pair%%=*}"
+            value="${pair#*=}"
+            if ! echo "$value" | grep -qE '^[0-9]{4}\.[1-9][0-9]?\.[0-9]+$'; then
+              echo "::error::Invalid ${name}: '${value}' (expected YYYY.M.X). The operator compiles in the agent and enterprise releases it deploys by default, so the release manifest must name both."
+              status=1
+            fi
+          done
+          exit "$status"
 
       # The operator's repository is private, so GITHUB_TOKEN cannot read it
       # from here, and a checkout missing its token reports only `Input required
@@ -106,6 +125,11 @@ jobs:
         with:
           version: ${{ inputs.version }}
 
+      - name: Extract platform architecture
+        run: echo "PLATFORM_ARCH=${platform##*/}" >> "$GITHUB_ENV"
+        env:
+          platform: ${{ matrix.platform }}
+
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       - name: Log in to GHCR
@@ -125,8 +149,7 @@ jobs:
         with:
           images: ${{ env.IMAGE }}
           tags: |
-            type=raw,value=${{ inputs.version }}
-            type=raw,value=latest
+            type=raw,value=${{ inputs.version }}-${{ env.PLATFORM_ARCH }}
           labels: |
             org.opencontainers.image.title=eBPFsentinel Operator
             org.opencontainers.image.version=${{ inputs.version }}
@@ -135,37 +158,100 @@ jobs:
             org.opencontainers.image.source=https://github.com/${{ env.COMPONENT_REPO }}
             org.opencontainers.image.revision=${{ inputs.ref }}
 
-      - name: Build and push
-        id: build
+      # Provenance is attested once, on the index, by the job below.
+      - name: Build and push platform image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        env:
+          DOCKER_BUILD_SUMMARY: false
         with:
           context: src
+          platforms: ${{ matrix.platform }}
           push: ${{ inputs.push }}
-          provenance: true
+          provenance: false
+          sbom: false
+          build-args: |
+            EBPFSENTINEL_AGENT_VERSION=${{ inputs.agent-version }}
+            EBPFSENTINEL_ENTERPRISE_VERSION=${{ inputs.enterprise-version }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+          outputs: type=image,oci-mediatypes=true
 
+  # ── Multi-arch index ──────────────────────────────────────────────
+  # The two platform images under one tag, the digest the signature, the
+  # SBOM and the chart's consumers name.
+  create-manifest:
+    name: Multi-arch manifest
+    needs: [build-and-push]
+    if: inputs.push
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+      id-token: write # build-provenance attestation
+      attestations: write
+    outputs:
+      image: ${{ steps.manifest.outputs.image }}
+      digest: ${{ steps.manifest.outputs.digest }}
+    steps:
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Create and push the multi-arch manifest
+        id: manifest
+        env:
+          VERSION: ${{ inputs.version }}
+          IMAGE: ${{ env.IMAGE }}
+          SOURCE: https://github.com/${{ env.COMPONENT_REPO }}
+          LICENSE: ${{ env.LICENSE }}
+        run: |
+          set -euo pipefail
+          docker buildx imagetools create \
+            -t "${IMAGE}:${VERSION}" \
+            -t "${IMAGE}:latest" \
+            --annotation="index:org.opencontainers.image.title=eBPFsentinel Operator" \
+            --annotation="index:org.opencontainers.image.source=${SOURCE}" \
+            --annotation="index:org.opencontainers.image.licenses=${LICENSE}" \
+            "${IMAGE}:${VERSION}-amd64" \
+            "${IMAGE}:${VERSION}-arm64"
+          digest="$(docker buildx imagetools inspect "${IMAGE}:${VERSION}" --format '{{.Manifest.Digest}}')"
+          echo "image=${IMAGE}" >> "$GITHUB_OUTPUT"
+          echo "digest=${digest}" >> "$GITHUB_OUTPUT"
+          echo "operator: ${IMAGE}@${digest}"
+
+      # The platform builds push with BuildKit provenance off, so without
+      # this the index customers pull carries no SLSA statement at all.
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ steps.manifest.outputs.image }}
+          subject-digest: ${{ steps.manifest.outputs.digest }}
+          push-to-registry: true
 
   # cosign keyless signature + SBOM. The full remote form is deliberate: Sigstore records the CALLED ref as the certificate
   # subject, and every published policy pins @refs/tags/v*.
   sign:
     name: Sign and attest
-    needs: [build-and-push]
-    if: inputs.push
+    needs: [create-manifest]
     permissions:
       id-token: write
       packages: write
       contents: read
     uses: ebpfsentinel/ebpfsentinel-release/.github/workflows/sign-image.yml@v1
     with:
-      image: ${{ needs.build-and-push.outputs.image }}
-      digest: ${{ needs.build-and-push.outputs.digest }}
+      image: ${{ needs.create-manifest.outputs.image }}
+      digest: ${{ needs.create-manifest.outputs.digest }}
 
   # The chart names the image by default. It carries the image's version and ships in the same run rather than behind a tag of
   # its own, so the chart a customer pulls never names an image that is absent.
   helm:
     name: Helm chart
-    needs: [build-and-push]
+    needs: [create-manifest]
     if: inputs.push
     runs-on: ubuntu-24.04
     timeout-minutes: 45

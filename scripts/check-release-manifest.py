@@ -302,6 +302,18 @@ def validate(doc: dict, path: Path) -> list[str]:
                     )
                 seen.add(key)
 
+    # The operator compiles in the agent and enterprise versions it deploys
+    # when an agent resource names no tag, read from this manifest; a release
+    # naming it without both would fail at build time, after the review.
+    names = {c.get("name") for c in components if isinstance(c, dict)}
+    if "ebpfsentinel-operator" in names:
+        for needed in ("ebpfsentinel", "ebpfsentinel-enterprise"):
+            if needed not in names:
+                errs.append(
+                    f"component ebpfsentinel-operator needs {needed} in the same manifest: "
+                    "its version is the tag an agent resource naming none runs"
+                )
+
     compat = doc.get("compatibility")
     if not isinstance(compat, dict):
         errs.append("compatibility must be a mapping")

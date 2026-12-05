@@ -285,6 +285,10 @@ jobs:
     with:
       version: ${{ needs.plan.outputs.operator_version }}
       ref: ${{ needs.plan.outputs.operator_ref }}
+      # The releases an agent resource naming no tag runs, compiled into the
+      # operator: the manifest's, whether or not this run rebuilds them.
+      agent-version: ${{ needs.plan.outputs.ebpfsentinel_version }}
+      enterprise-version: ${{ needs.plan.outputs.enterprise_version }}
       push: ${{ !inputs.dry-run }}
     # Named rather than inherited: a build sees the secrets it declares and
     # none of the others, the release signing keys least of all.
