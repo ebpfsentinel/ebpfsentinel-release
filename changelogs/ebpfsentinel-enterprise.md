@@ -177,6 +177,10 @@ First public release of the enterprise layer. Everything below is new relative t
 - **OpenBao and HashiCorp Vault** through the Transit API, Ed25519, ECDSA P-256 and P-384, and ML-DSA-65 keys
 - **HSMs over PKCS#11** through `ebpfsentinel-pkcs11-bridge`, a glibc helper that loads the vendor's module and answers the agent and the console on a Unix socket, so the PIN and the module stay out of the static agent. Ed25519, ECDSA P-256 and P-384, ML-DSA-65 where the token offers `CKM_ML_DSA`, data keys drawn from the token and sealed under an AES-256 key with `CKM_AES_GCM`. Shipped in both tarballs with its systemd unit, as the image `ghcr.io/ebpfsentinel/ebpfsentinel-enterprise-pkcs11-bridge`, as a `pkcs11` profile in `compose.yaml` and as the chart's `keyCustody.pkcs11Bridge` sidecar. Tested against SoftHSM2 2.7.0 (Ed25519, ECDSA, AES) and SoftHSM2's development branch (ML-DSA-65)
 
+#### TPM attestation
+
+- **The open-source TPM evidence routes and verbs** served by the enterprise agent with no licence: `GET /api/v1/attestation/quote`, `GET /api/v1/attestation/enrolment` (viewer, `config:read`) and `POST /api/v1/attestation/activate-credential` (admin, `config:write`), and `ebpfsentinel-enterprise-agent attestation quote|enrolment|activate-credential`. The console's verifier judging them is licence feature `tpm-attestation`, sold with Critical
+
 #### Build and test
 
 - **Vendored Vectorscan build** with auto-download, and a distroless static-binary Dockerfile

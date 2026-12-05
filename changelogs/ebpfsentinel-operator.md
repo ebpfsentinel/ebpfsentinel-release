@@ -22,6 +22,7 @@ First public release of the Kubernetes operator.
 - **`DLPPolicy`**: `DlpMode`, `ExtendedTlsConfig` and `TlsProxyConfig` with certificate checking
 - **Load balancer CRDs** aligned with the agent LB API (Maglev hashing, L2 DSR, VIP announcement)
 - **`EbpfSentinelAgent.signedConfig`**: a configuration document signed outside the cluster, applied verbatim with its signature and the public keys it is verified with (licence feature `signed-config`); the operator never signs and renders nothing beside it
+- **`EbpfSentinelAgent.tpmAttestation`**: `pcr` and `deviceResource` turn on TPM evidence, requesting the TPM from a device plugin for the warden container alone; the agent container never receives it
 
 #### Deployment
 

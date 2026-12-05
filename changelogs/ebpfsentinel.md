@@ -40,6 +40,13 @@ Within each release, entries are grouped **Added → Changed → Fixed → Secur
 - **Three host profiles** - a home router, a single k3s node and a Proxmox host - shipped by the packages and the tarball at `share/ebpfsentinel/profiles/`. Each is a complete configuration with its reasoning in the comments, detection on and enforcement in alert mode, and each is parsed in CI by the agent's own parser
 - **One uninstall path per install form**, `share/ebpfsentinel/uninstall.sh` with a `--purge` mode. It stops and disables both units, unpins the bpffs state so the programs are detached from every interface, refuses to delete files a package manager owns and prints the right `apt-get` or `dnf` command instead, and ends by listing what it deliberately left behind
 
+#### TPM evidence
+
+- **Program loads measured into the TPM**: with `attestation.tpm` on, the warden extends one PCR (`13` by default, one of 8, 9, 12, 13, 14, 15) with a measurement-log line before each program it loads and with the kernel's answer after it, speaking pure Rust to the TPM through `/dev/tpmrm0`. Off by default because it takes over that PCR; measuring never fails a load
+- **Quotes for any verifier**: `GET /api/v1/attestation/quote` signs PCRs 0 to 7, 9, 10 and the chosen PCR over a 32-byte nonce with an ECC P-256 attestation key derived from the endorsement seed, and carries the firmware, systemd and warden logs those PCRs replay from with a page of IMA's list. `GET /api/v1/attestation/enrolment` gives the attestation and endorsement keys with the endorsement certificate, `POST /api/v1/attestation/activate-credential` (admin) proves the key lives in that TPM. Same verbs under `ebpfsentinel-agent attestation`
+- **Reported per host**: `tpm_quote` and `ima_executables` in `GET /api/v1/ebpf/kernel-features`
+- **Deployment**: compose gives `/dev/tpmrm0` to the warden alone; the chart's `attestation.tpm.enabled`, `pcr` and `deviceResource` request the TPM from a device plugin and refuse to render without one. Tested on swtpm; low-range endorsement key templates only
+
 ### Changed
 
 #### Kernel floor 6.18, capabilities probed per host

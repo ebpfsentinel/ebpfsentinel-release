@@ -78,6 +78,7 @@ First public release of the dashboard. Entries describe the product as shipped; 
 - **Responsive below 1000px** with a nav drawer and folding tables
 - **Loading and empty states** given their own treatment rather than a grey sentence
 - **Per-route error boundaries** with a client panic uplink
+- **TPM attestation verifier** (licence feature `tpm-attestation`): enrols each node's attestation key behind a credential only its TPM releases, checks the endorsement certificate against the manufacturer roots a tenant administrator uploads, reads a quote every 15 minutes and on demand, and judges it: signature, nonce, PCR replay, boot chain against the acknowledged reference, every program digest against the release measurements, IMA for the agent and the warden. The `/tpm-attestation` screen lists untrusted nodes first with their reasons, and the overview counts them
 
 #### Tooling
 
