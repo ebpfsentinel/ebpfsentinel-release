@@ -32,7 +32,6 @@ metadata:
       both signed by the eBPFsentinel release identity from the
       ebpfsentinel-release repository.
 spec:
-  validationFailureAction: Enforce
   background: false
   webhookTimeoutSeconds: 30
   failurePolicy: Fail
@@ -62,6 +61,7 @@ spec:
           mutateDigest: false
           verifyDigest: false
           required: true
+          failureAction: Enforce
           attestations:
             - type: https://spdx.dev/Document
               attestors:
@@ -90,6 +90,7 @@ spec:
           mutateDigest: false
           verifyDigest: false
           required: true
+          failureAction: Enforce
           attestations:
             - type: https://in-toto.io/attestation/vulns/v0.1
               attestors:

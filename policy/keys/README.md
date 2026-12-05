@@ -1,11 +1,14 @@
 # Signing public keys
 
-The public halves of the two signing pairs. Public by design - this directory
-is how customers obtain the keys that verify what we hand them (and, at
-air-gapped sites, the only trust material they need).
+The public halves of the three document signing pairs: release, content and
+licence. Public by design - this directory is how customers obtain the keys
+that verify what we hand them (and, at air-gapped sites, the only trust
+material they need).
 
 Three pairs, because they answer different questions and a compromise of one
-must not forge the others. See
+must not forge the others. The fourth key, the OpenPGP key that signs the apt
+and dnf repository indexes, is published with the repository it signs, not
+here; it and the keyless identities are in
 [`../../docs/KEY-MANAGEMENT.md`](../../docs/KEY-MANAGEMENT.md).
 
 ## Release signing
@@ -30,8 +33,8 @@ verifying offline does not need to fetch this repo.
 The enterprise agent carries them too. `build-enterprise.yml` reads this pair,
 and every superseded pair still here, through
 `scripts/signing-keys.sh policy/keys release-signing` and compiles them into
-the agent, which verifies its measurements manifest and its integrity manifest
-against them before it unlocks a licence. The script fails when either current
+the agent, which verifies its measurements manifest against them before it
+unlocks a licence. The script fails when either current
 file is missing, so a release cannot build an agent that never unlocks.
 
 ## Content signing
@@ -57,6 +60,13 @@ agent the same way, and the pair ships in every enterprise tarball and is
 attached to every `measurements/v*` release, because a bundle arrives down the
 portal's wire and a key published by the system that served the document
 settles nothing. The portal serves bundles and signs nothing.
+
+The private halves sign in this repository and nowhere else:
+`publish-content.yml`, from the `content-signing` environment, on the tag
+`content-v<N>` naming the bundle. The same run attaches a keyless cosign bundle
+whose identity is that workflow on that tag, checked by
+`policy/verify.sh content <bundle directory>`
+([`../../docs/CONTENT.md`](../../docs/CONTENT.md)).
 
 ```bash
 ebpfsentinel-enterprise-agent content import \

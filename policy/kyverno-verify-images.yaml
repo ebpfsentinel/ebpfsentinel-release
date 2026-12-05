@@ -5,7 +5,9 @@
 # under our identity -> admission is rejected. `mutateDigest: true` also
 # rewrites tags to the verified digest, so deployments become immutable.
 #
-# Install:  kubectl apply -f kyverno-verify-images.yaml   (requires Kyverno)
+# Install:  kubectl apply -f kyverno-verify-images.yaml   (requires Kyverno 1.13
+#           or later, which reads the per-rule `failureAction`; the spec-level
+#           `validationFailureAction` it replaces is deprecated)
 #
 # NOTE on identity: sign-image.yml runs as a *reusable* workflow, so Sigstore
 # records the reusable workflow ref as the certificate identity (the subject
@@ -28,7 +30,6 @@ metadata:
       Requires a cosign keyless signature from the ebpfsentinel-release
       signing workflow on every ebpfsentinel image before it can run.
 spec:
-  validationFailureAction: Enforce
   background: false
   webhookTimeoutSeconds: 30
   failurePolicy: Fail
@@ -54,6 +55,7 @@ spec:
           mutateDigest: true
           verifyDigest: true
           required: true
+          failureAction: Enforce
           attestors:
             - count: 1
               entries:

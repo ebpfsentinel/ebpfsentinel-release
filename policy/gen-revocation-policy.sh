@@ -54,7 +54,6 @@ metadata:
     ebpfsentinel.io/revocation-serial: "${serial}"
     ebpfsentinel.io/revocation-updated: "${updated}"
 spec:
-  validationFailureAction: Enforce
   background: true
   rules:
     - name: deny-revoked-digests
@@ -79,6 +78,7 @@ fi
 
 cat <<EOF
       validate:
+        failureAction: Enforce
         message: >-
           This eBPFsentinel image digest has been revoked and must not run.
           Upgrade to a supported release; see the advisory listed below.

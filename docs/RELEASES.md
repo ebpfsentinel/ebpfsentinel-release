@@ -100,7 +100,7 @@ them changed. The manifest is what states which versions belong together, and
 
    `build-ebpfsentinel` also packages the demo lab from the same pinned commit,
    as `ebpfsentinel-demo.tar.gz`, and puts it in the blob bundle with the
-   tarballs so it is signed and listed in `SHA256SUMS` like them. Everything a
+   tarballs so it is signed and listed in `ebpfsentinel-SHA256SUMS` like them. Everything a
    reader runs is retrieved here, the lab included, and it is the one asset
    whose name carries no version: it is fetched before anybody has chosen a
    release, so `releases/latest/download/` has to resolve, and the version it
@@ -146,6 +146,14 @@ them changed. The manifest is what states which versions belong together, and
    repository. Like the lab, the name carries no version and the job fails
    if anything in it is a link or not a resource.
 
+   `build-operator` builds the operator image once per architecture, amd64
+   and arm64 each on a runner of its own, and assembles one index under the
+   operator version; the signature, the SBOM and the provenance name that
+   index. It compiles in the agent and enterprise versions the manifest
+   declares, the tag an agent, warden or PKCS#11 bridge image runs when its
+   resource names none, so it refuses a manifest that lacks either of those
+   two components.
+
    The build workflows are *called*, not dispatched, so everything happens in a
    single run: artifacts are already in scope, there is nothing to poll for and
    no token with write access to this repository sitting in another repo's
@@ -180,13 +188,32 @@ them changed. The manifest is what states which versions belong together, and
 
    | Asset | What it is |
    |---|---|
+   | `measurements.json` | the same inventory, unsigned, as it was before signing |
    | `measurements.signed` | dual-signed inventory of every binary sha256, every kernel program object sha256 (`ebpf/<file>-<arch>`), image digest and crate checksum |
    | `release-<version>.yaml` | the manifest itself - the compatibility matrix |
    | `CHANGELOG-<version>.md` | every component's release notes, aggregated |
    | `sboms-<version>.tar.gz` | each image's SBOM, verified against the signing identity |
-   | `SHA256SUMS{,.sig,.crt}` | keyless signature covering all of the above |
+   | `SHA256SUMS{,.sig,.crt,.bundle}` | keyless signature covering every file in this table |
+   | `<file>{.sig,.crt,.bundle}` | each file's own keyless signature, the `.bundle` for offline checks |
    | `release-signing-*.pub` | the public keys, so air-gapped verification needs no network |
-   | `license-signing*.pub` | the other pair, the one that says a customer `.lic` is ours |
+   | `license-signing*.pub` | the pair that says a customer `.lic` is ours |
+   | `content-signing-*.pub` | the pair that says a content bundle is ours |
+   | `verify.sh` | the command that checks every signature above against its signing identity |
+   | `cosign-public.md` | the signing identities and the raw cosign commands, for a reader who writes their own check |
+
+   `scripts/guard.sh` fails when the step that stages these files copies one
+   the table does not name.
+
+   `measurements.signed` is also what the enterprise agent of this release
+   checks itself against before it runs an enterprise feature: a release
+   build carries the release signing keys, and without the manifest it runs
+   the open source feature set, licence or not. It cannot sit in the tarball
+   or the image, which it measures, so the operator downloads it from
+   `measurements/v<version>` and hands it over where the installation names
+   it: `--set-file measurements.signed=...` on the chart,
+   `./measurements.signed` beside the Compose file, the unpacked tarball
+   directory for `install.sh` (which puts it at
+   `/etc/ebpfsentinel/measurements.signed`, where the systemd unit points).
 
    The product release `v<version>` itself carries one checksum file per
    signed bundle, `<bundle>-SHA256SUMS{,.sig,.crt}`, because each bundle is
@@ -206,10 +233,15 @@ them changed. The manifest is what states which versions belong together, and
 7. **Flip `status` to `stable`** when the release has soaked, in a second PR.
    The same PR commits `releases/<version>.sums`, every `<bundle>-SHA256SUMS`
    of the published release concatenated after its signature has been
-   checked:
+   checked. The bundles are the ones that ship tarballs (`ebpfsentinel`,
+   `enterprise`, `operator`; the dashboard ships images only and anomstream a
+   crate), and the list is read off the release so a release that leaves a
+   component out still verifies:
 
    ```bash
-   for f in ebpfsentinel enterprise operator; do
+   bundles="$(gh release view "v$REL" --json assets \
+     -q '.assets[].name | select(endswith("-SHA256SUMS")) | rtrimstr("-SHA256SUMS")')"
+   for f in $bundles; do
      gh release download "v$REL" -p "$f-SHA256SUMS*"
      cosign verify-blob --certificate "$f-SHA256SUMS.crt" \
        --signature "$f-SHA256SUMS.sig" \
@@ -218,7 +250,7 @@ them changed. The manifest is what states which versions belong together, and
        --certificate-github-workflow-repository ebpfsentinel/ebpfsentinel-release \
        "$f-SHA256SUMS"
    done
-   cat ebpfsentinel-SHA256SUMS enterprise-SHA256SUMS operator-SHA256SUMS > "releases/$REL.sums"
+   for f in $bundles; do cat "$f-SHA256SUMS"; done > "releases/$REL.sums"
    ./scripts/emit-release-index.py > /dev/null
    ```
 
@@ -254,10 +286,13 @@ read by name, but a release fails without them.
 
 | Name | Kind | Read by | What for | Who sets it |
 |---|---|---|---|---|
-| `SIBLING_READ_TOKEN` | secret | `build-anomstream.yml`, `build-dashboard.yml`, `build-ebpf.yml`, `build-ebpfsentinel.yml`, `build-enterprise.yml`, `build-operator.yml`, `cut-release.yml`, `surfaces.yml` | checks out the component repositories at the pinned commits, and `surfaces.yml` checks out the four chart repositories and the docs at their main branch to hold every chart value read and documented. A fine-grained PAT with `contents: read` on the five component repositories and the docs: `GITHUB_TOKEN` cannot read another repository, and enterprise and dashboard are private. The same name and the same token are used by every other repository that reads a private sibling. Repository level, not in an environment ([`REPO-HARDENING.md`](REPO-HARDENING.md#3-environment-approval-on-every-id-token-write-job)). | release owner, repository settings |
+| `SIBLING_READ_TOKEN` | secret | `build-anomstream.yml`, `build-dashboard.yml`, `build-ebpf.yml`, `build-ebpfsentinel.yml`, `build-enterprise.yml`, `build-operator.yml`, `build-tls-offsets.yml`, `cut-release.yml`, `publish-content.yml`, `surfaces.yml` | checks out the component repositories at the pinned commits, `surfaces.yml` checks out the four chart repositories and the docs at their main branch to hold every chart value read and documented, and the two content workflows check out the enterprise tree the signer and the offset resolver are built from. A fine-grained PAT with `contents: read` on the five component repositories and the docs: `GITHUB_TOKEN` cannot read another repository, and enterprise and dashboard are private. The same name and the same token are used by every other repository that reads a private sibling. Repository level, not in an environment ([`REPO-HARDENING.md`](REPO-HARDENING.md#3-environment-approval-on-every-id-token-write-job)). | release owner, repository settings |
 | `release-signing` | environment | `issue-measurements.yml`, `issue-revocations.yml` | releases the release signing keys only to a run a release owner approved, from `main` only, after the wait timer: both workflows sign through `sign-blob.yml`, which refuses any caller ref but `refs/heads/main`, so a run from a tag would receive the keys and could never finish. Settings in [`REPO-HARDENING.md`](REPO-HARDENING.md#3-environment-approval-on-every-id-token-write-job). | release owner, repository environments |
 | `RELEASE_SIGNING_KEY_ED25519` | environment secret (`release-signing`) | `issue-measurements.yml`, `issue-revocations.yml` | the Ed25519 half of the release signing pair, file content: dual-signs `measurements.signed` and the revocation list. Never at repository level. | release owner, after the key ceremony ([`KEY-MANAGEMENT.md`](KEY-MANAGEMENT.md#generating-the-release-signing-pair)) |
 | `RELEASE_SIGNING_KEY_MLDSA` | environment secret (`release-signing`) | `issue-measurements.yml`, `issue-revocations.yml` | the ML-DSA-65 half of the same pair, file content. | release owner, after the key ceremony |
+| `content-signing` | environment | `publish-content.yml` | releases the content pair only to a run a release owner approved, on `content-v*` tags only, never a branch: `publish-content` signs only on `refs/tags/content-v<N>` for the bundle N it cuts, and that tag is the identity a reader pins. Settings in [`REPO-HARDENING.md`](REPO-HARDENING.md#the-content-signing-environment). | release owner, repository environments |
+| `CONTENT_SIGNING_KEY_ED25519` | environment secret (`content-signing`) | `publish-content.yml` | the Ed25519 half of the content signing pair, file content: dual-signs a content bundle's manifest and nothing else. Never at repository level, never in `release-signing`. | release owner, after the key ceremony ([`KEY-MANAGEMENT.md`](KEY-MANAGEMENT.md#generating-the-content-signing-pair)) |
+| `CONTENT_SIGNING_KEY_MLDSA` | environment secret (`content-signing`) | `publish-content.yml` | the ML-DSA-65 half of the same pair, file content. | release owner, after the key ceremony |
 | `crates-io` | environment | `build-anomstream.yml` | gates the anomstream publish, and is where a required-reviewer gate goes if you want one. A publish cannot be undone, only yanked. | release owner, repository environments |
 | `CARGO_REGISTRY_TOKEN` | environment secret (`crates-io`) | `build-anomstream.yml`, `cut-release.yml` | the crates.io token the anomstream publish uses. `cut-release` passes the repository copy through when one exists; the environment's copy takes precedence. | release owner, from a crates.io account owning the crate |
 | `REPOSITORY_SIGNING_KEY` | secret | `publish-package-repository.yml` | the OpenPGP key that signs the apt and dnf indexes. apt and dnf cannot read a cosign bundle, so an index needs this and nothing else does ([`KEY-MANAGEMENT.md`](KEY-MANAGEMENT.md)). | release owner, after the key ceremony |

@@ -20,7 +20,10 @@ verification identity to pin is in
 
 ## 1. Cluster admission (Kubernetes)
 
-Install [Kyverno](https://kyverno.io/), then the policy:
+Install [Kyverno](https://kyverno.io/) 1.13 or later, then the policy. Each
+rule carries its own `failureAction: Enforce`, which Kyverno reads from 1.13;
+an older release drops the field and falls back to `Audit`, so the policies
+would refuse nothing there.
 
 ```bash
 kubectl apply -f policy/kyverno-verify-images.yaml

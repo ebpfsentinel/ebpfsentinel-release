@@ -24,7 +24,9 @@ set -uo pipefail
 
 ORG="${ORG:-ebpfsentinel}"
 ISSUER="https://token.actions.githubusercontent.com"
-ID_RE="^https://github.com/${ORG}/ebpfsentinel-release/.github/workflows/(sign-image|sign-blob)\.yml@refs/tags/v.*$"
+# One identity per artefact kind, as policy/verify.sh pins them.
+IMAGE_ID_RE="^https://github.com/${ORG}/ebpfsentinel-release/.github/workflows/sign-image\.yml@refs/tags/v.*$"
+BLOB_ID_RE="^https://github.com/${ORG}/ebpfsentinel-release/.github/workflows/sign-blob\.yml@refs/tags/v.*$"
 
 IMAGE="" MANIFEST="" ROGUE="" SOURCE_REPO="${SOURCE_REPO:-${ORG}/ebpfsentinel-release}"
 MANIFEST_REPO="${MANIFEST_REPO:-${ORG}/ebpfsentinel-release}"
@@ -47,7 +49,7 @@ bad()  { echo "  FAIL: $1"; fail=$((fail + 1)); }
 cosign_verify_image() {
   cosign verify \
     --certificate-oidc-issuer "$ISSUER" \
-    --certificate-identity-regexp "$ID_RE" \
+    --certificate-identity-regexp "$IMAGE_ID_RE" \
     --certificate-github-workflow-repository "$2" \
     "$1" >/dev/null 2>&1
 }
@@ -90,7 +92,7 @@ if [ -n "$MANIFEST" ]; then
   echo "[c] signed measurements manifest layer"
   if cosign verify-blob \
       --certificate-oidc-issuer "$ISSUER" \
-      --certificate-identity-regexp "$ID_RE" \
+      --certificate-identity-regexp "$BLOB_ID_RE" \
       --certificate-github-workflow-repository "$MANIFEST_REPO" \
       --signature "${MANIFEST}.sig" --certificate "${MANIFEST}.crt" \
       "$MANIFEST" >/dev/null 2>&1; then
@@ -102,7 +104,7 @@ if [ -n "$MANIFEST" ]; then
   tmp="$(mktemp)"; { cat "$MANIFEST"; printf 'x'; } > "$tmp"
   if cosign verify-blob \
       --certificate-oidc-issuer "$ISSUER" \
-      --certificate-identity-regexp "$ID_RE" \
+      --certificate-identity-regexp "$BLOB_ID_RE" \
       --certificate-github-workflow-repository "$MANIFEST_REPO" \
       --signature "${MANIFEST}.sig" --certificate "${MANIFEST}.crt" \
       "$tmp" >/dev/null 2>&1; then

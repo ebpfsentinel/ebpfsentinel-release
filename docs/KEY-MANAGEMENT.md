@@ -1,15 +1,15 @@
 # Key management
 
-eBPFsentinel signs with four independent key pairs plus one keyless identity.
-They are separate on purpose: each answers a different question, for a
-different audience, and a compromise of one must not forge the other.
+eBPFsentinel signs with four independent key pairs plus two keyless
+identities. They are separate on purpose: each answers a different question,
+for a different audience, and a compromise of one must not forge the others.
 
 | Key | Signs | Answers | Held in |
 |---|---|---|---|
 | **Release signing** (Ed25519 + ML-DSA-65) | `measurements.json` → `measurements.signed` | "is this the artifact we published?" | `RELEASE_SIGNING_KEY_*` secrets of the `release-signing` environment in this repo |
 | **License signing** (Ed25519 + ML-DSA-65) | customer `.lic` files, activation keys | "is this customer entitled to run it?" | private halves offline, never in this repo or any CI secret; public halves in `policy/keys/` |
-| **Content signing** (Ed25519 + ML-DSA-65) | `content-manifest.json` → `content-manifest.sig` | "is this the content we published?" | `CONTENT_SIGNING_KEY_*` secrets held by the system that cuts a bundle, never in this repository |
-| **Content keyless** (no key) | the same `content-manifest.json` → `content-manifest.cosign.bundle` | "who published this content?" | nothing stored - Fulcio short-lived certs, identity pinned to the cutting workflow |
+| **Content signing** (Ed25519 + ML-DSA-65) | `content-manifest.json` → `content-manifest.sig` | "is this the content we published?" | `CONTENT_SIGNING_KEY_*` secrets of the `content-signing` environment in this repo, released only to a reviewed run on a `content-v*` tag |
+| **Content keyless** (no key) | the same `content-manifest.json` → `content-manifest.cosign.bundle` | "who published this content?" | nothing stored - Fulcio short-lived certs, identity pinned to `publish-content.yml` in this repo on the bundle's own `content-v<N>` tag |
 | **cosign keyless** (no key) | images, blobs, SBOM attestations | "is this the artifact we published?" (connected sites) | nothing stored - Fulcio short-lived certs |
 | **Repository signing** (OpenPGP, Ed25519) | apt `InRelease` and `Release.gpg`, dnf `repomd.xml.asc`, every `.rpm` in the pool | "is this index the one the publisher wrote?" | `REPOSITORY_SIGNING_KEY` secret in this repo, fingerprint in the `REPOSITORY_SIGNING_FINGERPRINT` variable |
 
@@ -96,9 +96,9 @@ The enterprise agent verifies against the same public keys, compiled in.
 `build-enterprise.yml` reads them through
 `scripts/signing-keys.sh policy/keys release-signing` and passes them to the
 binary and image builds as `RELEASE_SIGNING_KEYS`: the agent
-checks its measurements manifest and its integrity manifest with them before it
-unlocks a licence, and a build handed none runs the open source feature set
-whatever key it is given. The script fails when either current file is missing,
+checks its measurements manifest with them before it unlocks a licence: a
+build carrying them runs the open source feature set until a manifest they
+verify lists it, and a build handed none verifies no manifest. The script fails when either current file is missing,
 so that build never leaves this pipeline.
 
 ## Generating the content signing pair
@@ -116,10 +116,10 @@ ebpfsentinel-license keygen \
 Then:
 
 1. Store the two `.key` files in the org's secret manager and an offline backup.
-2. Load them as `CONTENT_SIGNING_KEY_ED25519` and `CONTENT_SIGNING_KEY_MLDSA` in
-   the system that cuts and signs a bundle. They
-   are not loaded here: this repository publishes the public halves and signs no
-   content.
+2. Load them as `CONTENT_SIGNING_KEY_ED25519` and `CONTENT_SIGNING_KEY_MLDSA`
+   (file *contents*) of the `content-signing` environment in this repo
+   ([`REPO-HARDENING.md`](REPO-HARDENING.md#the-content-signing-environment)),
+   never at repository level and never in `release-signing`.
 3. Commit the two `.pub` files to `policy/keys/` in this repo.
 
 Why a third pair rather than the release one: content is cut whenever a rule is
@@ -139,8 +139,9 @@ applying an unverified one, and `build-enterprise.yml` fails closed if either
 file is missing.
 
 A content manifest also carries a keyless cosign bundle over the same bytes, and
-that half is **required rather than additional**: the cutting workflow verifies
-it against its own pinned identity and refuses to package a bundle missing
+that half is **required rather than additional**: `publish-content.yml` verifies
+it with `policy/verify.sh content`, against its own identity on the bundle's
+`content-v<N>` tag, and refuses to package a bundle missing
 either half, the portal serves no shelf that holds a manifest without it, and an
 agent refuses a bundle whose keyless half is absent or is not a cosign bundle.
 The agent does not verify that half - a Fulcio chain, a signed certificate
@@ -353,9 +354,10 @@ like a rotation - update `policy/verify.sh`, both admission policies, and
   the same system, proves nothing about who wrote the file.
 - The license signing private keys loaded as a repository secret, in this repo
   or any other. They are the one pair CI must never be able to reach.
-- The content signing private keys loaded as a secret in this repository. This
-  is the customer's trust anchor and it publishes the public halves; the private
-  ones live only with the system that cuts a bundle.
+- The content signing private keys anywhere but the `content-signing`
+  environment of this repository, or released to a run on anything but a
+  `content-v*` tag. A release key in `content-signing`, or a content key in
+  `release-signing`, is the same mistake from the other side.
 - A reader treating the keyless half as the only signature, or as an optional
   extra. Dropping it leaves content nobody can trace to a workflow; relying on
   it alone leaves an enclave with nothing it can check at all.
