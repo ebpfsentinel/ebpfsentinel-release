@@ -98,7 +98,7 @@ mapfile -t anchors < <(find "$tree" \
   \( -name .git -o -name target -o -name node_modules \) -prune -o \
   -type d -path '*/keys/license' -print | sort)
 if [ "${#anchors[@]}" -eq 0 ]; then
-  echo "::error::${tree} holds no keys/license directory, so the licence keys it compiles in cannot be checked against policy/keys" >&2
+  echo "::error::${tree} holds no keys/license directory, so the licence keys it compiles in cannot be checked against policy/keys. The development pair under keys/license-dev is never checked here and never embedded in a stamped build; the ceremony pair goes under keys/license/<key id>/ (docs/KEY-MANAGEMENT.md, step 3)" >&2
   exit 1
 fi
 

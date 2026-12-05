@@ -189,8 +189,12 @@ Then:
      `build.rs` with no list to edit. The operator refuses to start without a
      licence it verifies.
 
-   In the same change, remove every directory the ceremony did not produce
-   (the development pair `afc51a12b85c000f` included). In each tree a test
+   The development pair stays where it is, under `keys/license-dev/` in each
+   of the three crates, never under `keys/license/`: only a build whose version
+   the release pipeline has not stamped embeds it, and a stamped build does not
+   compile while `keys/license/` is empty or holds the development pair. The
+   ceremony's change adds the ceremony pair under `keys/license/<key id>/`
+   and nothing else there. In each tree a test
    fails if a directory is committed and not listed, or named by an id its
    bytes do not produce. `build-enterprise.yml`, `build-dashboard.yml` and
    `build-operator.yml` then run `scripts/check-embedded-licence-keys.sh`
