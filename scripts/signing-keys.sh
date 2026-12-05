@@ -5,7 +5,7 @@
 #
 # Two families live in `policy/keys` and this script reads either one:
 #
-#   release-signing  the measurements and integrity manifests - what a binary is
+#   release-signing  the measurements manifest - what a binary is
 #   content-signing  a content bundle's manifest - what a subscription delivers
 #
 # They are separate pairs because content is cut far more often than a release
