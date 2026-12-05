@@ -1,0 +1,87 @@
+{
+  "format": "ebpfsentinel-model-card/1",
+  "version": 1,
+  "model_type": "gaussian-residual",
+  "features": [
+    "packet_rate",
+    "byte_rate",
+    "tcp_ratio",
+    "udp_ratio",
+    "icmp_ratio",
+    "other_ratio",
+    "port_entropy",
+    "unique_src_ips",
+    "unique_dst_ports",
+    "avg_payload_size",
+    "std_payload_size",
+    "connection_count",
+    "dst_ip_cardinality",
+    "flow_cardinality"
+  ],
+  "window_secs": 60,
+  "threshold": 2.9916550445470422,
+  "ridge": 0.001,
+  "training": {
+    "source": "synthetic",
+    "generator": "splitmix64, uniform within per-profile ranges",
+    "seed": 111473466933249,
+    "windows": 20000,
+    "profiles": [
+      "web-server",
+      "database",
+      "workstation",
+      "dns-resolver",
+      "mail-relay"
+    ]
+  },
+  "evaluation": {
+    "calibration_seed": 111473466933250,
+    "test_seed": 111473466933251,
+    "scenario_seed": 111473466933504,
+    "normal_windows": 5000,
+    "threshold_quantile": 0.995,
+    "false_positive_rate": 0.005,
+    "max_false_positive_rate": 0.01,
+    "min_detection_rate": 0.95,
+    "detection": [
+      {
+        "scenario": "port-scan",
+        "claimed": true,
+        "windows": 2000,
+        "rate": 1.0
+      },
+      {
+        "scenario": "syn-flood",
+        "claimed": true,
+        "windows": 2000,
+        "rate": 1.0
+      },
+      {
+        "scenario": "udp-amplification",
+        "claimed": true,
+        "windows": 2000,
+        "rate": 0.9945
+      },
+      {
+        "scenario": "bulk-exfiltration",
+        "claimed": false,
+        "windows": 2000,
+        "rate": 0.0585
+      },
+      {
+        "scenario": "icmp-sweep",
+        "claimed": true,
+        "windows": 2000,
+        "rate": 0.997
+      }
+    ]
+  },
+  "scope": "A starting point for anomaly scoring on a host that has no model of its own yet: it scores how far a one-minute window of traffic is from ordinary traffic of the five profiles it was trained on.",
+  "limits": [
+    "Trained on synthetic windows only: no capture, no lab trace and no customer traffic. The figures above are measured on synthetic windows and are not a detection rate on real traffic.",
+    "One Gaussian over every profile: a host whose ordinary traffic resembles none of them scores high until a model trained on its own traffic replaces this one.",
+    "The agent scores the model's output against its own recent history, so the threshold above describes the evaluation, not the alerting point on a host.",
+    "Bulk exfiltration over one or two connections inside an otherwise busy host's traffic is measured and not detected: it moves no feature of a one-minute window far enough. It is published unclaimed so the gap is read here rather than discovered on a host.",
+    "Only the scenarios marked claimed are claimed, and no attack outside the five measured here is."
+  ]
+}

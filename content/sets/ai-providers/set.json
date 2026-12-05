@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "published_at": "2026-11-06T00:00:00Z",
+  "minimum_agent_version": "2026.11.0",
+  "entries": 6,
+  "provenance": {
+    "origin": "eBPFsentinel research",
+    "licence": "LicenseRef-Proprietary",
+    "revision": "30ad5336a1497d3605ce58423bef68a34ca8d6ae",
+    "note": "Public API endpoints of providers the agent does not ship, each taken from the provider's own API documentation"
+  }
+}

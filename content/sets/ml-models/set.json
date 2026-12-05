@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "published_at": "2026-10-30T00:00:00Z",
+  "minimum_agent_version": "2026.11.0",
+  "entries": 1,
+  "provenance": {
+    "origin": "eBPFsentinel research, trained on synthetic traffic only",
+    "licence": "LicenseRef-Proprietary",
+    "revision": "3d22fb9cd6da58e5039ca9e9cef9432355c7422c",
+    "note": "base-model.onnx and model-card.json are rebuilt byte for byte by `cargo run -p xtask -- train-base-model` in ebpfsentinel-enterprise at this revision; scripts/build-base-model.sh --check is the comparison"
+  }
+}

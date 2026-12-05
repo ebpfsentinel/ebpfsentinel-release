@@ -1,0 +1,35 @@
+{
+  "schema": "ebpfsentinel.dlp-patterns/v1",
+  "patterns": [
+    {
+      "id": "content-dlp-aws-access-key-id",
+      "name": "AWS access key identifier",
+      "regex": "\\b(AKIA|ASIA)[0-9A-Z]{16}\\b",
+      "severity": "High",
+      "mode": "Alert",
+      "data_type": "credentials",
+      "description": "The documented prefix and length of an AWS access key identifier",
+      "enabled": true
+    },
+    {
+      "id": "content-dlp-github-token",
+      "name": "GitHub token",
+      "regex": "\\bgh[pousr]_[A-Za-z0-9]{36}\\b",
+      "severity": "High",
+      "mode": "Alert",
+      "data_type": "credentials",
+      "description": "The documented prefixes of GitHub personal, OAuth, user, server and refresh tokens",
+      "enabled": true
+    },
+    {
+      "id": "content-dlp-private-key-block",
+      "name": "PEM private key",
+      "regex": "-----BEGIN (RSA |EC |OPENSSH |ENCRYPTED )?PRIVATE KEY-----",
+      "severity": "Critical",
+      "mode": "Alert",
+      "data_type": "credentials",
+      "description": "The armour line of a private key leaving the host",
+      "enabled": true
+    }
+  ]
+}

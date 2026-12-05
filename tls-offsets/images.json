@@ -1,0 +1,40 @@
+{
+  "schema": "ebpfsentinel.tls-offsets-images/v1",
+  "images": [
+    {
+      "image": "docker.io/envoyproxy/envoy:v1.36.2",
+      "digest": "sha256:4972515dd9a069b44beb43cebba7851596e72a8c61cd7a7c33d8f48efc5280ba",
+      "platform": "linux/amd64",
+      "reason": "Envoy ships stripped with BoringSSL linked in, so nothing on a customer node can name its SSL_write; it is the proxy behind most ingress and gateway estates.",
+      "symbols_from": {
+        "image": "docker.io/envoyproxy/envoy:debug-v1.36.2",
+        "digest": "sha256:d9851f44252738543cd22d5d7c355b968552a4180953b8edba173365805893c6"
+      },
+      "exercise": "envoy"
+    },
+    {
+      "image": "docker.io/istio/proxyv2:1.27.3",
+      "digest": "sha256:d78126603f2e604b8eff1a2f1bed27cb7ee16a75e5db69bbb909fea2862be873",
+      "platform": "linux/amd64",
+      "reason": "The sidecar and gateway of every Istio mesh is a stripped Envoy build of its own, so its build id is not upstream Envoy's and has to be read separately.",
+      "symbols_from": null,
+      "exercise": null
+    },
+    {
+      "image": "quay.io/cilium/cilium:v1.18.3",
+      "digest": "sha256:5649db451c88d928ea585514746d50d91e6210801b300c897283ea319d68de15",
+      "platform": "linux/amd64",
+      "reason": "Runs on every node of a Cilium cluster and carries Go binaries speaking TLS to the API server and to Hubble; listed so the catalogue's report says they need no entry rather than leaving the question open.",
+      "symbols_from": null,
+      "exercise": null
+    },
+    {
+      "image": "docker.io/library/node:24.11.0-bookworm-slim",
+      "digest": "sha256:76d0ed0ed93bed4f4376211e9d8fddac4d8b3fbdb54cc45955696001a3c91152",
+      "platform": "linux/amd64",
+      "reason": "Node links OpenSSL into its own binary, the most common static TLS stack an application team ships; listed to keep proving it keeps its symbols.",
+      "symbols_from": null,
+      "exercise": null
+    }
+  ]
+}

@@ -1,0 +1,103 @@
+{
+  "schema": "ebpfsentinel.mitigations/v1",
+  "mitigations": [
+    {
+      "id": "copy-fail-af-alg-authencesn",
+      "flaws": [
+        "CVE-2026-31431"
+      ],
+      "packages": [
+        "pkg:deb/*/linux-image-*",
+        "pkg:rpm/*/kernel*",
+        "pkg:apk/*/linux-*"
+      ],
+      "affected": "kernels carrying algif_aead before the fix a664bf3d603d, mainline 2026-04-01",
+      "summary": "Refuses binding an AF_ALG socket to the authencesn AEAD template, the one the public exploit writes the page cache through.",
+      "keeps_working": "AF_ALG hashing and ciphers other than authencesn; IPsec, which uses authencesn inside the kernel, never through AF_ALG.",
+      "breaks": "A program binding authencesn through AF_ALG from user space. None is known outside test suites.",
+      "references": [
+        "https://xint.io/blog/copy-fail-linux-distributions"
+      ],
+      "requires": [
+        "host_refuse"
+      ],
+      "fallback": "kill_process",
+      "rules": [
+        {
+          "id": "mitigation-copy-fail",
+          "mode": "shadow",
+          "then": [
+            "refuse"
+          ],
+          "when": {
+            "crypto_socket.binds": {
+              "algorithm_type": {
+                "in": [
+                  "aead"
+                ]
+              },
+              "algorithm": {
+                "matches": [
+                  "authencesn*"
+                ]
+              }
+            }
+          }
+        }
+      ],
+      "proof": {
+        "suite": "78-enterprise-mitigations.bats",
+        "exploit": "copy fail: the authencesn bind is refused in force",
+        "legitimate": "copy fail: an AF_ALG sha256 hash still answers in force"
+      }
+    },
+    {
+      "id": "sudo-chroot-option",
+      "flaws": [
+        "CVE-2025-32463"
+      ],
+      "packages": [
+        "pkg:deb/*/sudo",
+        "pkg:deb/*/sudo-ldap",
+        "pkg:rpm/*/sudo",
+        "pkg:apk/*/sudo"
+      ],
+      "affected": "sudo 1.9.14 to 1.9.17, fixed in 1.9.17p1",
+      "summary": "Refuses sudo calling chroot, the step through which the public exploit makes sudo load a library from a directory the caller wrote.",
+      "keeps_working": "Every sudo command without -R (--chroot); 1.9.17p1 removed the option, so a fixed host loses nothing this rule takes away.",
+      "breaks": "sudo -R and sudoers entries setting runchroot or CHROOT.",
+      "references": [
+        "https://www.sudo.ws/security/advisories/chroot_bug/",
+        "https://www.stratascale.com/vulnerability-alert-CVE-2025-32463-sudo-chroot"
+      ],
+      "requires": [
+        "host_refuse"
+      ],
+      "fallback": "kill_process",
+      "rules": [
+        {
+          "id": "mitigation-sudo-chroot",
+          "mode": "shadow",
+          "then": [
+            "refuse"
+          ],
+          "when": {
+            "process.chroots": {
+              "exe": {
+                "in": [
+                  "/usr/bin/sudo",
+                  "/usr/local/bin/sudo"
+                ]
+              }
+            }
+          }
+        }
+      ],
+      "proof": {
+        "suite": "78-enterprise-mitigations.bats",
+        "exploit": "sudo chroot: sudo -R is refused in force",
+        "legitimate": "sudo chroot: sudo without -R still runs in force"
+      }
+    }
+  ]
+}

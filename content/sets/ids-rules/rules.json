@@ -1,0 +1,38 @@
+{
+  "schema": "ebpfsentinel.ids-rules/v1",
+  "rules": [
+    {
+      "id": "content-ids-root-id-response",
+      "description": "A response carrying the output of id run as root, the reply to a command injection that worked",
+      "severity": "High",
+      "mode": "Alert",
+      "protocol": "Tcp",
+      "dst_port": null,
+      "pattern": "uid=0\\(root\\) gid=0\\(root\\)",
+      "enabled": true,
+      "imported": {"sid": 9100001, "rev": 1}
+    },
+    {
+      "id": "content-ids-passwd-file-in-transit",
+      "description": "The first line of /etc/passwd in a payload, the reply to a path traversal or file read that worked",
+      "severity": "High",
+      "mode": "Alert",
+      "protocol": "Tcp",
+      "dst_port": null,
+      "pattern": "root:x:0:0:root:/root:",
+      "enabled": true,
+      "imported": {"sid": 9100002, "rev": 1}
+    },
+    {
+      "id": "content-ids-log4shell-jndi-lookup",
+      "description": "A JNDI lookup string in a request, the shape of the Log4Shell injection (CVE-2021-44228)",
+      "severity": "Critical",
+      "mode": "Alert",
+      "protocol": "Tcp",
+      "dst_port": null,
+      "pattern": "\\$\\{jndi:(ldap|ldaps|rmi|dns)://",
+      "enabled": true,
+      "imported": {"sid": 9100003, "rev": 1}
+    }
+  ]
+}

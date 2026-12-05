@@ -1,0 +1,11 @@
+{
+  "schema": "ebpfsentinel.ai-providers/v1",
+  "providers": [
+    {"domain": "api.together.xyz", "provider_name": "Together AI", "category": "general_purpose"},
+    {"domain": "api.x.ai", "provider_name": "xAI", "category": "general_purpose"},
+    {"domain": "openrouter.ai", "provider_name": "OpenRouter", "category": "model_hub"},
+    {"domain": "api.cerebras.ai", "provider_name": "Cerebras Inference", "category": "general_purpose"},
+    {"domain": "api.ai21.com", "provider_name": "AI21 Labs", "category": "general_purpose"},
+    {"domain": "api.voyageai.com", "provider_name": "Voyage AI", "category": "general_purpose"}
+  ]
+}
