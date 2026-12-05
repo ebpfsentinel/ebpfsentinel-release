@@ -802,6 +802,249 @@ print("  PASS: release-signing is main only in both pages, as sign-blob.yml requ
 PY9
 [ $? -eq 0 ] || fail=1
 
+echo "[24] the content cutter, the offset builder and their refusals still work"
+selftest="$(mktemp)"
+if python3 scripts/cut-content-bundle.py --self-test > "$selftest" 2>&1; then
+  ok "cut-content-bundle.py self-test"
+else
+  bad "cut-content-bundle.py self-test:"
+  sed 's/^/    /' "$selftest"
+fi
+rm -f "$selftest"
+if python3 scripts/cut-content-bundle.py --check > /dev/null 2>&1; then
+  ok "the content tree is cuttable"
+else
+  bad "the content tree would not cut:"
+  python3 scripts/cut-content-bundle.py --check 2>&1 | sed 's/^/    /'
+fi
+selftest="$(mktemp)"
+if python3 scripts/build-tls-offsets.py --self-test > "$selftest" 2>&1; then
+  ok "build-tls-offsets.py self-test"
+else
+  bad "build-tls-offsets.py self-test:"
+  sed 's/^/    /' "$selftest"
+fi
+rm -f "$selftest"
+if python3 scripts/build-tls-offsets.py --check > /dev/null 2>&1; then
+  ok "the TLS offset image list is valid"
+else
+  bad "the TLS offset image list is refused:"
+  python3 scripts/build-tls-offsets.py --check 2>&1 | sed 's/^/    /'
+fi
+if [ -f content/published/content-manifest.json ]; then
+  if python3 -c "import json,sys; d=json.load(open('content/published/content-manifest.json')); sys.exit(0 if d.get('schema')=='ebpfsentinel.content/v1' and d.get('bundle_version',0)>0 else 1)"; then
+    ok "the published manifest records a bundle"
+  else
+    bad "content/published/content-manifest.json is not a published manifest"
+  fi
+else
+  echo "  SKIP: no bundle published yet"
+fi
+
+echo "[25] content is signed only on its own tag, in its own environment, and verified as a reader would"
+# Both halves of a content bundle's signature are required, and "required" is
+# only true if something fails when one is absent. The identity a reader pins
+# is the publisher on the tag `content-v<N>` naming the bundle, so the
+# publisher must refuse every other ref before a key is released, take its
+# keys from `content-signing` and nowhere else, verify what it signed with the
+# command policy/verify.sh gives a reader, and refuse to package a half
+# missing. The environment's tag rule is written in two pages, both checked.
+python3 - <<'PY10'
+import re, sys, yaml
+problems = []
+path = ".github/workflows/publish-content.yml"
+text = open(path).read()
+jobs = (yaml.safe_load(text) or {}).get("jobs") or {}
+keyed = [name for name, job in jobs.items() if "CONTENT_SIGNING_KEY" in yaml.safe_dump(job)]
+for name in keyed:
+    job = jobs[name]
+    env = job.get("environment")
+    env = env.get("name") if isinstance(env, dict) else env
+    if env != "content-signing":
+        problems.append(f"{path}::{name} reads the content pair outside the content-signing environment")
+    steps = job.get("steps") or []
+    first = (steps[0].get("run") or "") if steps else ""
+    if '"$GITHUB_REF" != "refs/tags/content-v${VERSION}"' not in first:
+        problems.append(f"{path}::{name} does not refuse, as its first step, every ref but refs/tags/content-v<bundle version>")
+    runs = "\n".join(s.get("run") or "" for s in steps)
+    if "./policy/verify.sh content bundle" not in runs:
+        problems.append(f"{path}::{name} signs a keyless bundle and never verifies it with policy/verify.sh content")
+    for half in ("content-manifest.sig", "content-manifest.cosign.bundle"):
+        if half not in runs:
+            problems.append(f"{path}::{name} packages without ever naming {half}")
+if not keyed:
+    problems.append(f"{path} no longer reads the content pair; update this check with it")
+for other in ("issue-measurements.yml", "issue-revocations.yml", "sign-blob.yml", "sign-image.yml"):
+    if "CONTENT_SIGNING_KEY" in open(f".github/workflows/{other}").read():
+        problems.append(f"{other} reads the content pair, which signs content manifests and nothing else")
+verify = open("policy/verify.sh").read()
+if "publish-content.yml@refs/tags/content-v${version}" not in verify:
+    problems.append("policy/verify.sh does not pin the publisher on the bundle's own content-v<N> tag")
+hardening = open("docs/REPO-HARDENING.md").read()
+section = hardening.split("Create an Environment named `content-signing`", 1)
+rule = re.search(r"\*\*Deployment branches and tags\*\*: ([^.\n]*)", section[1].split("\n## ", 1)[0]) if len(section) > 1 else None
+if not rule or not rule.group(1).startswith("tags matching `content-v*` only"):
+    problems.append("docs/REPO-HARDENING.md does not restrict the content-signing environment to `content-v*` tags only")
+row = next((l for l in open("docs/RELEASES.md") if l.startswith("| `content-signing` | environment")), "")
+if "`content-v*` tags only" not in row:
+    problems.append("docs/RELEASES.md does not say the content-signing environment releases its keys to `content-v*` tags only")
+if problems:
+    for p in problems:
+        print("  FAIL:", p)
+    sys.exit(1)
+print("  PASS: the content pair is released only to a content-v<N> run that verifies both halves as a reader does")
+PY10
+[ $? -eq 0 ] || fail=1
+
+echo "[26] every image customers run is built for amd64 and arm64"
+# The agent is supported on x86_64 and aarch64 nodes, and an estate that runs
+# it on arm64 runs the operator, the dashboard and the enterprise agent there
+# too. An image built for one architecture leaves the other with a pod that
+# never starts, so each job building one names both, through its matrix or
+# its platforms, and a job assembling the index from per-architecture tags
+# names both tags.
+python3 - <<'PY11'
+import sys, yaml
+# workflow -> (jobs building the image, job assembling the multi-arch index or None)
+EXPECTED = {
+    "build-ebpfsentinel.yml": (("build-images",), "create-manifest"),
+    "build-enterprise.yml": (("build-images",), "create-manifest"),
+    "build-operator.yml": (("build-and-push",), "create-manifest"),
+    "build-dashboard.yml": (("build-and-push",), None),
+}
+WANTED = {"linux/amd64", "linux/arm64"}
+problems = []
+for workflow, (builders, index) in EXPECTED.items():
+    jobs = yaml.safe_load(open(f".github/workflows/{workflow}"))["jobs"]
+    for name in builders:
+        job = jobs.get(name)
+        if not job:
+            problems.append(f"{workflow} has no job {name}; update this check with it")
+            continue
+        matrix = (job.get("strategy") or {}).get("matrix") or {}
+        from_matrix = set(matrix.get("platform") or []) | {
+            i.get("platform") for i in matrix.get("include") or [] if i.get("platform")
+        }
+        named = set()
+        for step in job.get("steps") or []:
+            if "docker/build-push-action" not in str(step.get("uses", "")):
+                continue
+            platforms = str((step.get("with") or {}).get("platforms") or "")
+            if "matrix.platform" in platforms:
+                named |= from_matrix
+            else:
+                named |= {p.strip() for p in platforms.split(",") if p.strip()}
+        missing = WANTED - named
+        if missing:
+            problems.append(f"{workflow} job {name} builds no image for {', '.join(sorted(missing))}")
+    if index:
+        runs = "\n".join(str(s.get("run", "")) for s in (jobs.get(index) or {}).get("steps") or [])
+        if "imagetools create" not in runs:
+            problems.append(f"{workflow} job {index} no longer assembles the multi-arch index; update this check with it")
+        for arch in ("amd64", "arm64"):
+            if f"}}-{arch}\"" not in runs:
+                problems.append(f"{workflow} job {index} leaves the {arch} image out of the index")
+if problems:
+    for p in problems:
+        print("  FAIL:", p)
+    sys.exit(1)
+print("  PASS: agent, enterprise, operator and dashboard images are built and indexed for amd64 and arm64")
+PY11
+[ $? -eq 0 ] || fail=1
+
+echo "[27] each artefact kind is verified against the one workflow that signs it"
+# An image or a chart is signed by sign-image.yml, a blob or a checksum file by
+# sign-blob.yml. A verifier accepting either for both would let a signature made
+# for one kind of artefact pass as the other, so every verifier here names one.
+# Kyverno reads the per-rule failureAction from 1.13; a spec-level
+# validationFailureAction is the deprecated form and is refused.
+python3 - <<'PY12'
+import re, sys, yaml
+problems = []
+for path in ("policy/verify.sh", "policy/acceptance-tamper-test.sh", "policy/cosign-public.md"):
+    if re.search(r"sign-image\|sign-blob|sign-blob\|sign-image|\{sign-image,sign-blob\}", open(path).read()):
+        problems.append(f"{path} accepts either signing workflow for an artefact")
+verify = open("policy/verify.sh").read()
+def branch(label):
+    m = re.search(r"^  " + re.escape(label) + r"\)\n(.*?)^    ;;", verify, re.S | re.M)
+    return m.group(1) if m else ""
+for label, wanted in (("image", "signing_identity sign-image"), ("blob | sums", "signing_identity sign-blob")):
+    body = branch(label)
+    if not body:
+        problems.append(f"policy/verify.sh has no `{label})` subcommand; update this check with it")
+    elif wanted not in body:
+        problems.append(f"policy/verify.sh `{label})` does not pin {wanted.split()[-1]}.yml")
+for path in ("policy/kyverno-verify-images.yaml", "policy/kyverno-verify-attestations.yaml"):
+    doc = yaml.safe_load(open(path))
+    if "validationFailureAction" in (doc.get("spec") or {}):
+        problems.append(f"{path} sets the deprecated spec-level validationFailureAction")
+    for rule in doc["spec"]["rules"]:
+        for entry in rule.get("verifyImages") or []:
+            if entry.get("failureAction") != "Enforce":
+                problems.append(f"{path} rule {rule['name']} does not enforce: failureAction is {entry.get('failureAction')!r}")
+gen = open("policy/gen-revocation-policy.sh").read()
+if "validationFailureAction" in gen or "failureAction: Enforce" not in gen:
+    problems.append("policy/gen-revocation-policy.sh does not write a per-rule failureAction: Enforce")
+if problems:
+    for p in problems:
+        print("  FAIL:", p)
+    sys.exit(1)
+print("  PASS: images verify against sign-image.yml, blobs against sign-blob.yml, every admission rule enforces")
+PY12
+[ $? -eq 0 ] || fail=1
+
+echo "[28] the measurements asset table in docs/RELEASES.md names every file the release attaches"
+# A reader of an air-gapped site decides what to carry across from that table.
+# Every file the staging step copies into the signed set must have a row.
+python3 - <<'PY13'
+import fnmatch, re, sys, yaml
+jobs = yaml.safe_load(open(".github/workflows/issue-measurements.yml"))["jobs"]
+step = next((s for s in jobs["issue"]["steps"] if s.get("name") == "Bundle manifest for signing"), None)
+problems = []
+if step is None:
+    print("  FAIL: issue-measurements.yml has no 'Bundle manifest for signing' step; update this check with it")
+    sys.exit(1)
+run = step["run"]
+staged = set()
+for line in run.replace("\\\n", " ").splitlines():
+    line = line.strip()
+    if line.startswith("cp ") and line.rstrip().endswith("out/"):
+        for word in line.split()[1:-1]:
+            staged.add(word.rsplit("/", 1)[-1].replace('"', "").replace("${REL}", "<version>"))
+    if line.startswith("tar czf"):
+        staged.add(line.split()[2].replace('"', "").rsplit("/", 1)[-1].replace("${REL}", "<version>"))
+loop = re.search(r"for key in (.*?); do", run.replace("\\\n", " "), re.S)
+if loop:
+    staged |= set(loop.group(1).split())
+staged.discard("$MANIFEST")
+if "$MANIFEST" in run and 'out/release-${REL}.yaml' in run:
+    staged.add("release-<version>.yaml")
+doc = open("docs/RELEASES.md").read()
+section = doc.split("5. **Issue the measurements.**", 1)
+rows = re.findall(r"^   \| `([^`]+)` \|", section[1].split("\n6. ", 1)[0], re.M) if len(section) > 1 else []
+if not rows:
+    problems.append("docs/RELEASES.md step 5 has no asset table; update this check with it")
+def expand(pattern):
+    m = re.search(r"\{([^}]*)\}", pattern)
+    if not m:
+        return [pattern]
+    return [x for alt in m.group(1).split(",") for x in expand(pattern[: m.start()] + alt + pattern[m.end():])]
+globs = [g for r in rows for g in expand(r)]
+for name in sorted(staged):
+    if not name or name.startswith("$"):
+        continue
+    if not any(fnmatch.fnmatchcase(name, g) for g in globs):
+        problems.append(f"issue-measurements attaches {name}, which the docs/RELEASES.md table does not name")
+if len(staged) < 8:
+    problems.append(f"read only {len(staged)} staged files from issue-measurements.yml; update this check with it")
+if problems:
+    for p in problems:
+        print("  FAIL:", p)
+    sys.exit(1)
+print(f"  PASS: the {len(staged)} files the measurements release attaches are each named in docs/RELEASES.md")
+PY13
+[ $? -eq 0 ] || fail=1
+
 echo
 if [ "$fail" -eq 0 ]; then
   echo "guard: OK"

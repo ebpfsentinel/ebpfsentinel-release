@@ -232,7 +232,11 @@ jobs:
           # An agent with the runtime-attestation feature hashes each object in
           # the directory it loads from and looks it up as ebpf/<file>-<arch>.
           # Two tarballs of one arch (OSS and enterprise) each ship the set, so
-          # a name may be listed twice; an identical pair is written once.
+          # a name may be listed twice; an identical pair is written once. The
+          # enterprise tarball carries the objects the OSS release built and
+          # signed, so one name with two digests means one of them is not the
+          # program we signed, and the manifest is refused rather than made to
+          # vouch for both.
           cut -f3,5 binaries.tsv | sort -u | while IFS=$'\t' read -r tarball arch; do
             [ -z "$tarball" ] && continue
             find "ex/${tarball}" -type d -name ebpf | while IFS= read -r dir; do
@@ -241,6 +245,13 @@ jobs:
               done
             done
           done | sort -u > objects.tsv
+          conflicts="$(cut -f1 objects.tsv | uniq -d)"
+          if [ -n "$conflicts" ]; then
+            for name in $conflicts; do
+              echo "::error::${name} ships with more than one digest: $(awk -F'\t' -v n="$name" '$1 == n {print $2}' objects.tsv | paste -sd' ')"
+            done
+            exit 1
+          fi
           if [ ! -s objects.tsv ]; then
             echo "::error::no release tarball carries an ebpf/ directory - the agents would have nothing to attest"
             exit 1
@@ -367,12 +378,21 @@ jobs:
                   print(f\"{i.rsplit('/', 1)[-1]}\t{i}:{c['version']}\")
           " "$MANIFEST" | while IFS=$'\t' read -r name ref; do
             digest="$(crane digest "$ref")"
+            # The SBOM is attested on the multi-arch index digest, once per
+            # signing run, so a re-run signing job leaves a second one beside
+            # the first. cosign prints one verified attestation per line; the
+            # newest SPDX document is kept, and the file written is checked to
+            # be a single SPDX document, never several predicates run together.
             if cosign verify-attestation --type spdxjson \
                  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
                  --certificate-identity-regexp "$ID_RE" \
                  --certificate-github-workflow-repository "$SIGNER" \
                  "${ref%:*}@${digest}" 2>/dev/null \
-               | jq -r '.payload | @base64d | fromjson | .predicate' > "sboms/${name}.spdx.json"; then
+               | jq -s 'map(.payload | @base64d | fromjson | .predicate)
+                        | sort_by(.creationInfo.created // "")
+                        | last // empty' > "sboms/${name}.spdx.json" \
+               && jq -e 'type == "object" and (.spdxVersion | type == "string")' \
+                    "sboms/${name}.spdx.json" > /dev/null; then
               echo "SBOM verified: $name"
             else
               # Fatal: every image a release names has been built by
@@ -564,7 +584,14 @@ jobs:
           NOTES="${NOTES} one that answers whether a .lic file is ours:"
           NOTES="${NOTES} ebpfsentinel-license inspect <file>.lic --public-key license-signing.pub"
           NOTES="${NOTES} --pq-public-key license-signing-pq.pub."
+          NOTES="${NOTES} The content signing public keys (content-signing-ed25519.pub,"
+          NOTES="${NOTES} content-signing-mldsa.pub) are attached for the same reason: they say"
+          NOTES="${NOTES} whether a content bundle carried in later is ours."
           NOTES="${NOTES} See docs/CONSUMER-ENFORCEMENT.md."
+          NOTES="${NOTES} The enterprise agent of ${REL} runs its enterprise features only once it"
+          NOTES="${NOTES} finds measurements.signed where its installation names it"
+          NOTES="${NOTES} (--set-file measurements.signed on the chart, ./measurements.signed beside"
+          NOTES="${NOTES} the Compose file, the unpacked tarball directory for install.sh)."
           if [ "$REISSUE" = "true" ]; then
             NOTES="${NOTES}"$'\n\n'"REISSUED - this manifest replaces an earlier one for the same release, kept at ${SUPERSEDED}. Reason: ${REASON}"
           fi
