@@ -24,6 +24,8 @@ First public release of the Kubernetes operator.
 - **`EbpfSentinelAgent.signedConfig`**: a configuration document signed outside the cluster, applied verbatim with its signature and the public keys it is verified with (licence feature `signed-config`); the operator never signs and renders nothing beside it
 - **`EbpfSentinelAgent.tpmAttestation`**: `pcr` and `deviceResource` turn on TPM evidence, requesting the TPM from a device plugin for the warden container alone; the agent container never receives it
 
+- **`L7FirewallPolicy.status.l7Rules`**: per enabled rule, where it is enforced (`enforcedAt`), the agents asked and answering, and how many refuse it before the server; `before_server` only when every answering agent says so
+
 #### Deployment
 
 - **Helm chart** shipping the CRDs, agent defaults and enterprise feature configuration

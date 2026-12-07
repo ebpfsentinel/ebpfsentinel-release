@@ -57,6 +57,7 @@ First public release of the dashboard. Entries describe the product as shipped; 
 - **Overview wallboard**: stat tiles with delta chips, severity donut, MITRE rows, top regions, compliance cards and a 24h incidents chart
 - **Alert queue and detail**: filters, virtual table, grouping, bulk actions, severity badges, `j`/`k` navigation, forensic timeline, block-IP action, live SSE
 - **Fleet inventory** with an agent detail sheet and configuration push dry-run
+- **L7 rules**: an "Enforced" column per rule, merged across hosts to the weakest place, and a "Refuses" badge on a deny refused before the server
 - **Network topology** on the agent flow graph, with a selection pane
 - **Flow analytics** on the per-record flow query with cross-filtering, directional asymmetry from connection tracking, and metric drift from cached trend reports
 - **Feature screens on the agents' real endpoints**: firewall, DDoS, QoS, load balancer, policy routing, NAT, rate limit, IDS, IPS, DLP, L7 deep inspection, DNS intelligence, TLS intelligence, post-quantum TLS, JA4 fingerprints, threat intel, connection tracking, security zones, GeoIP, container awareness, ML detection, automated response, packet capture, forensics, SIEM export, compliance, analytics, aliases, interface groups and VLANs

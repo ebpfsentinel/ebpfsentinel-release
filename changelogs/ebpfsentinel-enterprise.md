@@ -58,6 +58,10 @@ First public release of the enterprise layer. Everything below is new relative t
 - **ClientHello timestamps fed into the beaconing detector** for periodic C2 handshake detection
 - **ONNX TLS feature extraction** with 8-dimension ClientHello vectorization
 
+#### L7 refused before the server
+
+- The enterprise agent compiles the same L7 rule list into the kernel and exports the same counters as the community agent; `enforced_at` is in its `openapi.json`. Rules of `enterprise.extended_l7` are always judged after the request
+
 #### Multi-tenancy
 
 - **Tenant model with namespace scoping**, tenant-isolated alert streams and audit logs

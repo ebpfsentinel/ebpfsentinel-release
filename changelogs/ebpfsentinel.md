@@ -55,6 +55,13 @@ Within each release, entries are grouped **Added → Changed → Fixed → Secur
 - **`lsm-host-refuse`**: the BPF LSM program deciding at `bprm_check_security`, `socket_connect`, `socket_bind` and `path_chroot`. Needs `bpf` in `lsm=`; elsewhere the raw `sys_enter` tracepoint reports the act once made and a rule in force stops the process after it where `response.kill_process.enabled` is `true`. `ebpfsentinel-agent ebpf host-check` answers per host
 - **Reading it**: `GET /api/v1/host-rules/refusals` and `ebpfsentinel-agent host-rules refusals` say which mechanism decides on the node and, per rule, what was refused, what would have been and the alerts lost; `ebpfsentinel_host_refusals_total{rule,outcome}`
 
+#### L7 refused before the server
+
+- **The `tc-ids` classifier reads a connection's first segment** (an HTTP/1.x request line and `Host`, or a TLS ClientHello's SNI) and walks the L7 rules the agent compiled for it, in priority order, the agent's first match being the kernel's. A deny it matches is refused before the server receives a byte: both directions go into the refused-connection table, a TCP reset goes to the client and another to the server (IPv4 and IPv6), sharing the firewall `reject` path's per-source budget
+- **Fail-open**: a segment the classifier cannot read (split before the field, a field over 128 bytes, non-ASCII, HTTP/2 or another protocol) passes, and the agent judges it after the request as before. No percent-decoding or path normalisation on either side
+- **Where each rule is enforced**: `enforced_at` (`before_server` or `after_request`) on `GET /api/v1/firewall/l7-rules` and in `ebpfsentinel-agent l7 list`; the alert's `mitigation_status` and the audit entry carry `refused_before_server` or `refused_after_request`
+- **Counters**: `ebpfsentinel_l7_edge_verdicts_total{verdict}`, `ebpfsentinel_l7_edge_unread_total{reason}`, `ebpfsentinel_l7_edge_rst_rate_limited_total`. Reading the first segment adds about 0.6 to 1.1 microseconds once per connection with 64 rules none of which matches (`tests/perf/BENCHMARK-RESULTS.md`)
+
 ### Changed
 
 #### Kernel floor 6.18, capabilities probed per host
