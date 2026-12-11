@@ -13,8 +13,8 @@ name: build-dashboard
 on:
   workflow_call:
     secrets:
-      SIBLING_READ_TOKEN:
-        description: "Read token for the private component repositories (optional for public ones)"
+      SIBLING_READER_PRIVATE_KEY:
+        description: "Private key of the GitHub App that reads the private siblings"
         required: false
     inputs:
       version:
@@ -42,6 +42,12 @@ on:
 permissions: {}
 
 env:
+  # True when the GitHub App that reads the private siblings is configured
+  # here (secret SIBLING_READER_PRIVATE_KEY, variable SIBLING_READER_CLIENT_ID).
+  # Each job below that reads a sibling mints its own token from it, scoped
+  # to contents: read and revoked when the job ends. A pull request from a
+  # fork is given no secret, so it reads false.
+  SIBLING_READER: ${{ secrets.SIBLING_READER_PRIVATE_KEY != '' }}
   REGISTRY: ghcr.io
   COMPONENT_REPO: ebpfsentinel/ebpfsentinel-dashboard
   AGENT_REPO_URL: https://github.com/ebpfsentinel/ebpfsentinel.git
@@ -62,6 +68,24 @@ jobs:
       image: ${{ steps.img.outputs.image }}
       digest: ${{ steps.build.outputs.digest }}
     steps:
+      - name: Mint the sibling read token
+        id: sibling-reader
+        if: env.SIBLING_READER == 'true'
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.SIBLING_READER_CLIENT_ID }}
+          private-key: ${{ secrets.SIBLING_READER_PRIVATE_KEY }}
+          owner: ebpfsentinel
+          repositories: ebpfsentinel,ebpfsentinel-dashboard,ebpfsentinel-enterprise
+          permission-contents: read
+      - name: Hand the sibling read token to the steps below
+        if: steps.sibling-reader.outputs.token != ''
+        shell: bash
+        working-directory: .
+        env:
+          TOKEN: ${{ steps.sibling-reader.outputs.token }}
+        run: echo "SIBLING_READ_TOKEN=${TOKEN}" >> "$GITHUB_ENV"
+
       # Before the registry login: a malformed version would otherwise be
       # discovered only after the image had been pushed under a bad tag.
       - name: Validate version
@@ -78,7 +102,7 @@ jobs:
           repository: ebpfsentinel/ebpfsentinel-dashboard
           ref: ${{ inputs.ref }}
           path: src
-          token: ${{ secrets.SIBLING_READ_TOKEN }}
+          token: ${{ env.SIBLING_READ_TOKEN }}
 
       # The workspace and the web bundle carry the 0.0.0-dev placeholder like
       # every other tree, so the source is stamped before the image is built.
@@ -169,7 +193,7 @@ jobs:
             ENTERPRISE_REF=${{ inputs.enterprise-ref }}
             RELEASE_SIGNING_KEYS=${{ steps.release-keys.outputs.pairs }}
           secrets: |
-            sibling_read_token=${{ secrets.SIBLING_READ_TOKEN }}
+            sibling_read_token=${{ env.SIBLING_READ_TOKEN }}
 
       - name: Prove the image refuses the standalone mode
         run: |
@@ -212,7 +236,7 @@ jobs:
             ENTERPRISE_REF=${{ inputs.enterprise-ref }}
             RELEASE_SIGNING_KEYS=${{ steps.release-keys.outputs.pairs }}
           secrets: |
-            sibling_read_token=${{ secrets.SIBLING_READ_TOKEN }}
+            sibling_read_token=${{ env.SIBLING_READ_TOKEN }}
 
   # The full remote form is deliberate: Sigstore records the CALLED ref as the
   # certificate subject, and every published policy pins @refs/tags/v*.
@@ -244,12 +268,30 @@ jobs:
       image: ${{ steps.push.outputs.image }}
       digest: ${{ steps.push.outputs.digest }}
     steps:
+      - name: Mint the sibling read token
+        id: sibling-reader
+        if: env.SIBLING_READER == 'true'
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.SIBLING_READER_CLIENT_ID }}
+          private-key: ${{ secrets.SIBLING_READER_PRIVATE_KEY }}
+          owner: ebpfsentinel
+          repositories: ebpfsentinel-dashboard
+          permission-contents: read
+      - name: Hand the sibling read token to the steps below
+        if: steps.sibling-reader.outputs.token != ''
+        shell: bash
+        working-directory: .
+        env:
+          TOKEN: ${{ steps.sibling-reader.outputs.token }}
+        run: echo "SIBLING_READ_TOKEN=${TOKEN}" >> "$GITHUB_ENV"
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ebpfsentinel/ebpfsentinel-dashboard
           ref: ${{ inputs.ref }}
           path: src
-          token: ${{ secrets.SIBLING_READ_TOKEN }}
+          token: ${{ env.SIBLING_READ_TOKEN }}
 
       - name: Stamp version in Chart.yaml
         working-directory: src

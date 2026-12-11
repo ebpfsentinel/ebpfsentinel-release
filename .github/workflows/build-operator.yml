@@ -9,8 +9,8 @@ name: build-operator
 on:
   workflow_call:
     secrets:
-      SIBLING_READ_TOKEN:
-        description: "Read token for the private operator repository"
+      SIBLING_READER_PRIVATE_KEY:
+        description: "Private key of the GitHub App that reads the private siblings"
         required: true
     inputs:
       version:
@@ -38,6 +38,12 @@ on:
 permissions: {}
 
 env:
+  # True when the GitHub App that reads the private siblings is configured
+  # here (secret SIBLING_READER_PRIVATE_KEY, variable SIBLING_READER_CLIENT_ID).
+  # Each job below that reads a sibling mints its own token from it, scoped
+  # to contents: read and revoked when the job ends. A pull request from a
+  # fork is given no secret, so it reads false.
+  SIBLING_READER: ${{ secrets.SIBLING_READER_PRIVATE_KEY != '' }}
   REGISTRY: ghcr.io
   COMPONENT_REPO: ebpfsentinel/ebpfsentinel-operator
   IMAGE: ghcr.io/ebpfsentinel/ebpfsentinel-operator
@@ -65,6 +71,24 @@ jobs:
           - platform: linux/arm64
             runner: ubuntu-24.04-arm
     steps:
+      - name: Mint the sibling read token
+        id: sibling-reader
+        if: env.SIBLING_READER == 'true'
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.SIBLING_READER_CLIENT_ID }}
+          private-key: ${{ secrets.SIBLING_READER_PRIVATE_KEY }}
+          owner: ebpfsentinel
+          repositories: ebpfsentinel-operator
+          permission-contents: read
+      - name: Hand the sibling read token to the steps below
+        if: steps.sibling-reader.outputs.token != ''
+        shell: bash
+        working-directory: .
+        env:
+          TOKEN: ${{ steps.sibling-reader.outputs.token }}
+        run: echo "SIBLING_READ_TOKEN=${TOKEN}" >> "$GITHUB_ENV"
+
       # Before the registry login: a malformed version would otherwise be
       # discovered only after the image had been pushed under a bad tag. The
       # agent and enterprise releases are compiled in as the tag an agent,
@@ -91,11 +115,9 @@ jobs:
       # from here, and a checkout missing its token reports only `Input required
       # and not supplied: token`, naming neither the secret nor the repository.
       - name: Refuse to run without the token the operator checkout needs
-        env:
-          SIBLING_READ_TOKEN: ${{ secrets.SIBLING_READ_TOKEN }}
         run: |
           if [[ -z "${SIBLING_READ_TOKEN}" ]]; then
-            echo "::error::SIBLING_READ_TOKEN is not configured, so ebpfsentinel/ebpfsentinel-operator cannot be checked out and no operator image or chart can be built. Add a repository secret holding a token with read access to the contents of ebpfsentinel/ebpfsentinel-operator. It is the one token every repository in this project uses to read a private sibling, so grant it read on all of them at once rather than on this one."
+            echo "::error::SIBLING_READ_TOKEN was not minted (secret SIBLING_READER_PRIVATE_KEY is not set), so ebpfsentinel/ebpfsentinel-operator cannot be checked out and no operator image or chart can be built. Set the secret SIBLING_READER_PRIVATE_KEY and the variable SIBLING_READER_CLIENT_ID of the GitHub App that reads the private siblings."
             exit 1
           fi
 
@@ -104,7 +126,7 @@ jobs:
           repository: ebpfsentinel/ebpfsentinel-operator
           ref: ${{ inputs.ref }}
           path: src
-          token: ${{ secrets.SIBLING_READ_TOKEN }}
+          token: ${{ env.SIBLING_READ_TOKEN }}
 
       # This repository, for the licence public keys the key ceremony published.
       # The operator refuses to start without a licence it verifies against the
@@ -262,15 +284,31 @@ jobs:
       image: ${{ steps.push.outputs.image }}
       digest: ${{ steps.push.outputs.digest }}
     steps:
+      - name: Mint the sibling read token
+        id: sibling-reader
+        if: env.SIBLING_READER == 'true'
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.SIBLING_READER_CLIENT_ID }}
+          private-key: ${{ secrets.SIBLING_READER_PRIVATE_KEY }}
+          owner: ebpfsentinel
+          repositories: ebpfsentinel-operator
+          permission-contents: read
+      - name: Hand the sibling read token to the steps below
+        if: steps.sibling-reader.outputs.token != ''
+        shell: bash
+        working-directory: .
+        env:
+          TOKEN: ${{ steps.sibling-reader.outputs.token }}
+        run: echo "SIBLING_READ_TOKEN=${TOKEN}" >> "$GITHUB_ENV"
+
       # The operator's repository is private, so GITHUB_TOKEN cannot read it
       # from here, and a checkout missing its token reports only `Input required
       # and not supplied: token`, naming neither the secret nor the repository.
       - name: Refuse to run without the token the operator checkout needs
-        env:
-          SIBLING_READ_TOKEN: ${{ secrets.SIBLING_READ_TOKEN }}
         run: |
           if [[ -z "${SIBLING_READ_TOKEN}" ]]; then
-            echo "::error::SIBLING_READ_TOKEN is not configured, so ebpfsentinel/ebpfsentinel-operator cannot be checked out and no operator image or chart can be built. Add a repository secret holding a token with read access to the contents of ebpfsentinel/ebpfsentinel-operator. It is the one token every repository in this project uses to read a private sibling, so grant it read on all of them at once rather than on this one."
+            echo "::error::SIBLING_READ_TOKEN was not minted (secret SIBLING_READER_PRIVATE_KEY is not set), so ebpfsentinel/ebpfsentinel-operator cannot be checked out and no operator image or chart can be built. Set the secret SIBLING_READER_PRIVATE_KEY and the variable SIBLING_READER_CLIENT_ID of the GitHub App that reads the private siblings."
             exit 1
           fi
 
@@ -279,7 +317,7 @@ jobs:
           repository: ebpfsentinel/ebpfsentinel-operator
           ref: ${{ inputs.ref }}
           path: src
-          token: ${{ secrets.SIBLING_READ_TOKEN }}
+          token: ${{ env.SIBLING_READ_TOKEN }}
 
       - name: Stamp version in Chart.yaml
         working-directory: src
@@ -366,15 +404,31 @@ jobs:
     permissions:
       contents: read
     steps:
+      - name: Mint the sibling read token
+        id: sibling-reader
+        if: env.SIBLING_READER == 'true'
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.SIBLING_READER_CLIENT_ID }}
+          private-key: ${{ secrets.SIBLING_READER_PRIVATE_KEY }}
+          owner: ebpfsentinel
+          repositories: ebpfsentinel-operator
+          permission-contents: read
+      - name: Hand the sibling read token to the steps below
+        if: steps.sibling-reader.outputs.token != ''
+        shell: bash
+        working-directory: .
+        env:
+          TOKEN: ${{ steps.sibling-reader.outputs.token }}
+        run: echo "SIBLING_READ_TOKEN=${TOKEN}" >> "$GITHUB_ENV"
+
       # The operator's repository is private, so GITHUB_TOKEN cannot read it
       # from here, and a checkout missing its token reports only `Input required
       # and not supplied: token`, naming neither the secret nor the repository.
       - name: Refuse to run without the token the operator checkout needs
-        env:
-          SIBLING_READ_TOKEN: ${{ secrets.SIBLING_READ_TOKEN }}
         run: |
           if [[ -z "${SIBLING_READ_TOKEN}" ]]; then
-            echo "::error::SIBLING_READ_TOKEN is not configured, so ebpfsentinel/ebpfsentinel-operator cannot be checked out and the operator samples cannot be packaged. Add a repository secret holding a token with read access to the contents of ebpfsentinel/ebpfsentinel-operator. It is the one token every repository in this project uses to read a private sibling, so grant it read on all of them at once rather than on this one."
+            echo "::error::SIBLING_READ_TOKEN was not minted (secret SIBLING_READER_PRIVATE_KEY is not set), so ebpfsentinel/ebpfsentinel-operator cannot be checked out and the operator samples cannot be packaged. Set the secret SIBLING_READER_PRIVATE_KEY and the variable SIBLING_READER_CLIENT_ID of the GitHub App that reads the private siblings."
             exit 1
           fi
 
@@ -383,7 +437,7 @@ jobs:
           repository: ebpfsentinel/ebpfsentinel-operator
           ref: ${{ inputs.ref }}
           path: src
-          token: ${{ secrets.SIBLING_READ_TOKEN }}
+          token: ${{ env.SIBLING_READ_TOKEN }}
 
       - name: Create the samples tarball
         working-directory: src

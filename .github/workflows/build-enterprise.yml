@@ -22,8 +22,8 @@ name: build-enterprise
 on:
   workflow_call:
     secrets:
-      SIBLING_READ_TOKEN:
-        description: "Read token for the private component repositories (optional for public ones)"
+      SIBLING_READER_PRIVATE_KEY:
+        description: "Private key of the GitHub App that reads the private siblings"
         required: false
     inputs:
       version:
@@ -51,6 +51,12 @@ on:
 permissions: {}
 
 env:
+  # True when the GitHub App that reads the private siblings is configured
+  # here (secret SIBLING_READER_PRIVATE_KEY, variable SIBLING_READER_CLIENT_ID).
+  # Each job below that reads a sibling mints its own token from it, scoped
+  # to contents: read and revoked when the job ends. A pull request from a
+  # fork is given no secret, so it reads false.
+  SIBLING_READER: ${{ secrets.SIBLING_READER_PRIVATE_KEY != '' }}
   CARGO_TERM_COLOR: always
   REGISTRY: ghcr.io
   COMPONENT_REPO: ebpfsentinel/ebpfsentinel-enterprise
@@ -118,6 +124,24 @@ jobs:
             suffix: "-fips"
             features: ebpfsentinel-enterprise-agent/fips
     steps:
+      - name: Mint the sibling read token
+        id: sibling-reader
+        if: env.SIBLING_READER == 'true'
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.SIBLING_READER_CLIENT_ID }}
+          private-key: ${{ secrets.SIBLING_READER_PRIVATE_KEY }}
+          owner: ebpfsentinel
+          repositories: ebpfsentinel,ebpfsentinel-enterprise
+          permission-contents: read
+      - name: Hand the sibling read token to the steps below
+        if: steps.sibling-reader.outputs.token != ''
+        shell: bash
+        working-directory: .
+        env:
+          TOKEN: ${{ steps.sibling-reader.outputs.token }}
+        run: echo "SIBLING_READ_TOKEN=${TOKEN}" >> "$GITHUB_ENV"
+
       # Only the enterprise tree: the Dockerfile fetches the OSS sources its path
       # deps resolve against itself, at the commit the release manifest pins.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -125,7 +149,7 @@ jobs:
           repository: ebpfsentinel/ebpfsentinel-enterprise
           ref: ${{ inputs.ref }}
           path: src
-          token: ${{ secrets.SIBLING_READ_TOKEN }}
+          token: ${{ env.SIBLING_READ_TOKEN }}
 
       # This repository, for the published licence signing public keys. They
       # travel in the tarball beside the tool that consumes them: a customer who
@@ -154,7 +178,7 @@ jobs:
           ref: ${{ inputs.oss-ref }}
           path: oss
           sparse-checkout: dist/seccomp
-          token: ${{ secrets.SIBLING_READ_TOKEN || github.token }}
+          token: ${{ env.SIBLING_READ_TOKEN || github.token }}
 
       # The module the FIPS edition names is the one aws-lc-fips-sys vendors at
       # the version FIPS_MODULE and FIPS_CERTIFICATE were checked against. A lock
@@ -522,12 +546,30 @@ jobs:
             title: eBPFsentinel Enterprise PKCS#11 bridge
             features: ""
     steps:
+      - name: Mint the sibling read token
+        id: sibling-reader
+        if: env.SIBLING_READER == 'true'
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.SIBLING_READER_CLIENT_ID }}
+          private-key: ${{ secrets.SIBLING_READER_PRIVATE_KEY }}
+          owner: ebpfsentinel
+          repositories: ebpfsentinel-docs,ebpfsentinel-enterprise
+          permission-contents: read
+      - name: Hand the sibling read token to the steps below
+        if: steps.sibling-reader.outputs.token != ''
+        shell: bash
+        working-directory: .
+        env:
+          TOKEN: ${{ steps.sibling-reader.outputs.token }}
+        run: echo "SIBLING_READ_TOKEN=${TOKEN}" >> "$GITHUB_ENV"
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ebpfsentinel/ebpfsentinel-enterprise
           ref: ${{ inputs.ref }}
           path: src
-          token: ${{ secrets.SIBLING_READ_TOKEN }}
+          token: ${{ env.SIBLING_READ_TOKEN }}
 
       # This repository, for the release signing public keys the agent image
       # compiles in, read the same way the tarball build reads them.
@@ -893,12 +935,30 @@ jobs:
       image: ${{ steps.push.outputs.image }}
       digest: ${{ steps.push.outputs.digest }}
     steps:
+      - name: Mint the sibling read token
+        id: sibling-reader
+        if: env.SIBLING_READER == 'true'
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.SIBLING_READER_CLIENT_ID }}
+          private-key: ${{ secrets.SIBLING_READER_PRIVATE_KEY }}
+          owner: ebpfsentinel
+          repositories: ebpfsentinel-enterprise
+          permission-contents: read
+      - name: Hand the sibling read token to the steps below
+        if: steps.sibling-reader.outputs.token != ''
+        shell: bash
+        working-directory: .
+        env:
+          TOKEN: ${{ steps.sibling-reader.outputs.token }}
+        run: echo "SIBLING_READ_TOKEN=${TOKEN}" >> "$GITHUB_ENV"
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ebpfsentinel/ebpfsentinel-enterprise
           ref: ${{ inputs.ref }}
           path: src
-          token: ${{ secrets.SIBLING_READ_TOKEN }}
+          token: ${{ env.SIBLING_READ_TOKEN }}
 
       - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
 

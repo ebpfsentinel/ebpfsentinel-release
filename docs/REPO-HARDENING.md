@@ -80,10 +80,10 @@ Create an Environment named `release-signing`:
   them to a run that cannot complete.
 - Hold the `RELEASE_SIGNING_KEY_*` secrets at the *environment* level, not the
   repository level, so a workflow run from an unapproved ref cannot read them.
-  `SIBLING_READ_TOKEN` is deliberately not held there: the build workflows run
-  on every release and cannot be reviewer-gated per run, so the same value has
-  to be readable at repository level anyway, and an environment copy of it
-  would gate nothing while suggesting it did.
+  `SIBLING_READER_PRIVATE_KEY` is deliberately not held there: the build
+  workflows run on every release and cannot be reviewer-gated per run, so the
+  same value has to be readable at repository level anyway, and an environment
+  copy of it would gate nothing while suggesting it did.
 
 Then reference it from the operational workflows:
 
@@ -160,13 +160,21 @@ one job and a repo-wide write.
   prerequisites table of [`RELEASES.md`](RELEASES.md#one-time-prerequisites);
   `scripts/guard.sh` fails when a workflow and that table disagree. Image and
   blob signing is keyless and needs **no** stored secret.
-- `SIBLING_READ_TOKEN` is a fine-grained token, read-only, with the shortest
-  workable expiry. It is the one token every repository here uses to read a
-  private sibling, under that one name, so that there is one thing to rotate
-  rather than five. In this repository it checks out the component repositories
-  and downloads the license tool. Those were two secrets until the second one's
-  scope turned out to be a subset of the first's: both needed `contents: read`
-  on `ebpfsentinel-enterprise`, and the wider of the two already sat ungated at
+- The private siblings are read through the organisation's GitHub App,
+  installed with `contents: read` and nothing else: its private key is the
+  secret `SIBLING_READER_PRIVATE_KEY`, its client ID the variable
+  `SIBLING_READER_CLIENT_ID`. Each job that checks out another repository
+  mints its own token from the key, scoped to the repositories that job reads,
+  revoked when the job ends and expired after an hour in any case; the job
+  sees it as `SIBLING_READ_TOKEN`. The App replaced a fine-grained personal
+  token on 2026-12-11: that token belonged to a person, expired on a date
+  someone had to remember, and read every sibling from every job for as long
+  as it lived. The same App, under the same two names, serves every repository
+  that reads a private sibling, so there is one key to rotate. In this
+  repository it checks out the component repositories and downloads the
+  license tool. Those were two secrets until the second one's scope turned out
+  to be a subset of the first's: both needed `contents: read` on
+  `ebpfsentinel-enterprise`, and the wider of the two already sat ungated at
   repository level, so the narrower one behind the environment gate was
   protecting nothing that was not already reachable.
 - License signing keys are **never** stored here or in any CI system - see

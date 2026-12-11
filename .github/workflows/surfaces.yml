@@ -17,6 +17,14 @@ on:
 
 permissions: {}
 
+env:
+  # True when the GitHub App that reads the private siblings is configured
+  # here (secret SIBLING_READER_PRIVATE_KEY, variable SIBLING_READER_CLIENT_ID).
+  # Each job below that reads a sibling mints its own token from it, scoped
+  # to contents: read and revoked when the job ends. A pull request from a
+  # fork is given no secret, so it reads false.
+  SIBLING_READER: ${{ secrets.SIBLING_READER_PRIVATE_KEY != '' }}
+
 jobs:
   chart-values:
     name: Every chart value and workflow input accounted for
@@ -25,14 +33,30 @@ jobs:
     permissions:
       contents: read
     steps:
+      - name: Mint the sibling read token
+        id: sibling-reader
+        if: env.SIBLING_READER == 'true'
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.SIBLING_READER_CLIENT_ID }}
+          private-key: ${{ secrets.SIBLING_READER_PRIVATE_KEY }}
+          owner: ebpfsentinel
+          repositories: anomstream,ebpfsentinel,ebpfsentinel-dashboard,ebpfsentinel-docs,ebpfsentinel-enterprise,ebpfsentinel-operator,ebpfsentinel-release
+          permission-contents: read
+      - name: Hand the sibling read token to the steps below
+        if: steps.sibling-reader.outputs.token != ''
+        shell: bash
+        working-directory: .
+        env:
+          TOKEN: ${{ steps.sibling-reader.outputs.token }}
+        run: echo "SIBLING_READ_TOKEN=${TOKEN}" >> "$GITHUB_ENV"
+
       # Without the secret the private checkouts fail with `Input required
       # and not supplied: token`, naming neither the secret nor the repository.
       - name: Refuse to run without the token the sibling checkouts need
-        env:
-          SIBLING_READ_TOKEN: ${{ secrets.SIBLING_READ_TOKEN }}
         run: |
           if [[ -z "${SIBLING_READ_TOKEN}" ]]; then
-            echo "::error::SIBLING_READ_TOKEN is not configured, so ebpfsentinel/ebpfsentinel-enterprise, ebpfsentinel/ebpfsentinel-operator, ebpfsentinel/ebpfsentinel-dashboard and ebpfsentinel/ebpfsentinel-docs cannot be checked out. Add a repository secret holding the token with read access to the contents of every private sibling."
+            echo "::error::SIBLING_READ_TOKEN was not minted (secret SIBLING_READER_PRIVATE_KEY is not set), so ebpfsentinel/ebpfsentinel-enterprise, ebpfsentinel/ebpfsentinel-operator, ebpfsentinel/ebpfsentinel-dashboard and ebpfsentinel/ebpfsentinel-docs cannot be checked out. Set the secret SIBLING_READER_PRIVATE_KEY and the variable SIBLING_READER_CLIENT_ID of the GitHub App that reads the private siblings."
             exit 1
           fi
 
@@ -43,32 +67,32 @@ jobs:
         with:
           repository: ebpfsentinel/ebpfsentinel
           path: ebpfsentinel
-          token: ${{ secrets.SIBLING_READ_TOKEN || github.token }}
+          token: ${{ env.SIBLING_READ_TOKEN || github.token }}
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ebpfsentinel/ebpfsentinel-enterprise
           path: ebpfsentinel-enterprise
-          token: ${{ secrets.SIBLING_READ_TOKEN }}
+          token: ${{ env.SIBLING_READ_TOKEN }}
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ebpfsentinel/ebpfsentinel-operator
           path: ebpfsentinel-operator
-          token: ${{ secrets.SIBLING_READ_TOKEN }}
+          token: ${{ env.SIBLING_READ_TOKEN }}
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ebpfsentinel/ebpfsentinel-dashboard
           path: ebpfsentinel-dashboard
-          token: ${{ secrets.SIBLING_READ_TOKEN }}
+          token: ${{ env.SIBLING_READ_TOKEN }}
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ebpfsentinel/anomstream
           path: anomstream
-          token: ${{ secrets.SIBLING_READ_TOKEN || github.token }}
+          token: ${{ env.SIBLING_READ_TOKEN || github.token }}
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ebpfsentinel/ebpfsentinel-docs
           path: ebpfsentinel-docs
-          token: ${{ secrets.SIBLING_READ_TOKEN }}
+          token: ${{ env.SIBLING_READ_TOKEN }}
 
       - name: Install PyYAML
         working-directory: ebpfsentinel-release

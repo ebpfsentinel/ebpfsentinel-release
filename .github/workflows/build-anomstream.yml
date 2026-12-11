@@ -14,8 +14,8 @@ name: build-anomstream
 on:
   workflow_call:
     secrets:
-      SIBLING_READ_TOKEN:
-        description: "Read token for the private component repositories (optional for public ones)"
+      SIBLING_READER_PRIVATE_KEY:
+        description: "Private key of the GitHub App that reads the private siblings"
         required: false
       CARGO_REGISTRY_TOKEN:
         description: "crates.io token; the crates-io environment's copy takes precedence when it holds one"
@@ -38,6 +38,12 @@ on:
 permissions: {}
 
 env:
+  # True when the GitHub App that reads the private siblings is configured
+  # here (secret SIBLING_READER_PRIVATE_KEY, variable SIBLING_READER_CLIENT_ID).
+  # Each job below that reads a sibling mints its own token from it, scoped
+  # to contents: read and revoked when the job ends. A pull request from a
+  # fork is given no secret, so it reads false.
+  SIBLING_READER: ${{ secrets.SIBLING_READER_PRIVATE_KEY != '' }}
   CARGO_TERM_COLOR: always
   # The component checkout carries rust-toolchain.toml with a floating
   # channel. This pins every cargo call to the workspace MSRV.
@@ -51,12 +57,30 @@ jobs:
     permissions:
       contents: read
     steps:
+      - name: Mint the sibling read token
+        id: sibling-reader
+        if: env.SIBLING_READER == 'true'
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.SIBLING_READER_CLIENT_ID }}
+          private-key: ${{ secrets.SIBLING_READER_PRIVATE_KEY }}
+          owner: ebpfsentinel
+          repositories: anomstream
+          permission-contents: read
+      - name: Hand the sibling read token to the steps below
+        if: steps.sibling-reader.outputs.token != ''
+        shell: bash
+        working-directory: .
+        env:
+          TOKEN: ${{ steps.sibling-reader.outputs.token }}
+        run: echo "SIBLING_READ_TOKEN=${TOKEN}" >> "$GITHUB_ENV"
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ebpfsentinel/anomstream
           ref: ${{ inputs.ref }}
           path: src
-          token: ${{ secrets.SIBLING_READ_TOKEN || github.token }}
+          token: ${{ env.SIBLING_READ_TOKEN || github.token }}
 
       # Stamps the workspace Cargo.toml files (the README carries no version),
       # so the gates run against the tree that will actually be published
@@ -112,12 +136,30 @@ jobs:
     permissions:
       contents: read
     steps:
+      - name: Mint the sibling read token
+        id: sibling-reader
+        if: env.SIBLING_READER == 'true'
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.SIBLING_READER_CLIENT_ID }}
+          private-key: ${{ secrets.SIBLING_READER_PRIVATE_KEY }}
+          owner: ebpfsentinel
+          repositories: anomstream
+          permission-contents: read
+      - name: Hand the sibling read token to the steps below
+        if: steps.sibling-reader.outputs.token != ''
+        shell: bash
+        working-directory: .
+        env:
+          TOKEN: ${{ steps.sibling-reader.outputs.token }}
+        run: echo "SIBLING_READ_TOKEN=${TOKEN}" >> "$GITHUB_ENV"
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ebpfsentinel/anomstream
           ref: ${{ inputs.ref }}
           path: src
-          token: ${{ secrets.SIBLING_READ_TOKEN || github.token }}
+          token: ${{ env.SIBLING_READ_TOKEN || github.token }}
 
       - uses: ./src/.github/actions/stamp-version
         with:
@@ -151,12 +193,30 @@ jobs:
     # when "Required reviewers" is configured for it.
     environment: crates-io
     steps:
+      - name: Mint the sibling read token
+        id: sibling-reader
+        if: env.SIBLING_READER == 'true'
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.SIBLING_READER_CLIENT_ID }}
+          private-key: ${{ secrets.SIBLING_READER_PRIVATE_KEY }}
+          owner: ebpfsentinel
+          repositories: anomstream
+          permission-contents: read
+      - name: Hand the sibling read token to the steps below
+        if: steps.sibling-reader.outputs.token != ''
+        shell: bash
+        working-directory: .
+        env:
+          TOKEN: ${{ steps.sibling-reader.outputs.token }}
+        run: echo "SIBLING_READ_TOKEN=${TOKEN}" >> "$GITHUB_ENV"
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ebpfsentinel/anomstream
           ref: ${{ inputs.ref }}
           path: src
-          token: ${{ secrets.SIBLING_READ_TOKEN || github.token }}
+          token: ${{ env.SIBLING_READ_TOKEN || github.token }}
 
       - uses: ./src/.github/actions/stamp-version
         with:

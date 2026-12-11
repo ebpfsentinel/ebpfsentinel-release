@@ -70,6 +70,14 @@ concurrency:
   group: publish-content
   cancel-in-progress: false
 
+env:
+  # True when the GitHub App that reads the private siblings is configured
+  # here (secret SIBLING_READER_PRIVATE_KEY, variable SIBLING_READER_CLIENT_ID).
+  # Each job below that reads a sibling mints its own token from it, scoped
+  # to contents: read and revoked when the job ends. A pull request from a
+  # fork is given no secret, so it reads false.
+  SIBLING_READER: ${{ secrets.SIBLING_READER_PRIVATE_KEY != '' }}
+
 jobs:
   cut:
     name: Cut
@@ -80,15 +88,33 @@ jobs:
     outputs:
       version: ${{ steps.cut.outputs.version }}
     steps:
+      - name: Mint the sibling read token
+        id: sibling-reader
+        if: env.SIBLING_READER == 'true'
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.SIBLING_READER_CLIENT_ID }}
+          private-key: ${{ secrets.SIBLING_READER_PRIVATE_KEY }}
+          owner: ebpfsentinel
+          repositories: anomstream,ebpfsentinel,ebpfsentinel-enterprise
+          permission-contents: read
+      - name: Hand the sibling read token to the steps below
+        if: steps.sibling-reader.outputs.token != ''
+        shell: bash
+        working-directory: .
+        env:
+          TOKEN: ${{ steps.sibling-reader.outputs.token }}
+        run: echo "SIBLING_READ_TOKEN=${TOKEN}" >> "$GITHUB_ENV"
+
       # Said before the checkouts, because `actions/checkout` reports a missing
       # token as "Input required and not supplied: token" and names neither the
       # secret nor the repository it was about to read.
       - name: Check the sibling read token is present
         env:
-          TOKEN: ${{ secrets.SIBLING_READ_TOKEN }}
+          TOKEN: ${{ env.SIBLING_READ_TOKEN }}
         run: |
           if [ -z "$TOKEN" ]; then
-            echo "::error::SIBLING_READ_TOKEN is unset; it is what reads ebpfsentinel-enterprise"
+            echo "::error::SIBLING_READ_TOKEN was not minted (secret SIBLING_READER_PRIVATE_KEY is not set); it is what reads ebpfsentinel-enterprise"
             exit 1
           fi
 
@@ -99,7 +125,7 @@ jobs:
           repository: ebpfsentinel/ebpfsentinel-enterprise
           ref: ${{ inputs.enterprise-ref }}
           path: src/ebpfsentinel-enterprise
-          token: ${{ secrets.SIBLING_READ_TOKEN }}
+          token: ${{ env.SIBLING_READ_TOKEN }}
 
       # Path deps, so the signer does not build without its siblings beside it.
       # Both are public, which is why they fall back to the run's own token.
@@ -108,14 +134,14 @@ jobs:
           repository: ebpfsentinel/ebpfsentinel
           ref: ${{ inputs.oss-ref }}
           path: src/ebpfsentinel
-          token: ${{ secrets.SIBLING_READ_TOKEN || github.token }}
+          token: ${{ env.SIBLING_READ_TOKEN || github.token }}
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ebpfsentinel/anomstream
           ref: ${{ inputs.anomstream-ref }}
           path: src/anomstream
-          token: ${{ secrets.SIBLING_READ_TOKEN || github.token }}
+          token: ${{ env.SIBLING_READ_TOKEN || github.token }}
 
       - name: Validate the content tree
         run: python3 scripts/cut-content-bundle.py --check
