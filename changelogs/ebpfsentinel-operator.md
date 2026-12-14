@@ -24,13 +24,23 @@ First public release of the Kubernetes operator.
 - **`EbpfSentinelAgent.signedConfig`**: a configuration document signed outside the cluster, applied verbatim with its signature and the public keys it is verified with (licence feature `signed-config`); the operator never signs and renders nothing beside it
 - **`EbpfSentinelAgent.tpmAttestation`**: `pcr` and `deviceResource` turn on TPM evidence, requesting the TPM from a device plugin for the warden container alone; the agent container never receives it
 
+- **`EbpfSentinelAgent.spec.config.egress`**: `allowPrivate` and `proxy`, rendered into the agent's `egress` section
+- **`AlertPolicy` routes by edition**: `email` and `webhook` routes reach only an enterprise agent whose licence carries `alert-notifications`; an open source agent is handed its `log` and `otlp` routes alone, the policy reads `Ready=False` with reason `EditionMismatch`, and admission warns when the policy is applied
+
 - **`L7FirewallPolicy.status.l7Rules`**: per enabled rule, where it is enforced (`enforcedAt`), the agents asked and answering, and how many refuse it before the server; `before_server` only when every answering agent says so
+
+- **`QoSPolicy`** carries `untrustedDscpInterfaces`, `installFq`, a pipe's `mode` and `horizonMs`, and a classifier's `setDscp`; **`RoutingPolicy`** carries `policies`, each naming exactly one of `gateway` and `table` and at least one selector, refused at admission otherwise
 
 #### Deployment
 
 - **Helm chart** shipping the CRDs, agent defaults and enterprise feature configuration
 - **Agent configuration rendered into a Secret** rather than a ConfigMap, since the agent reads credentials inline, with `operator_managed` forced so a hand edit on the cluster cannot silently diverge from the CR
 - **Distroless operator image**
+
+#### Removal
+
+- **Deleting an `EbpfSentinelAgent` takes the agent's hooks off every node.** With `config.bpfToken.pinLinksOnNode`, the finalizer runs a cleanup DaemonSet, `<agent>-uninstall`, that runs `ebpfsentinel-agent uninstall` on each node, waits up to 240 seconds, and files `HooksLeft` for a node that did not finish
+- **An agent bound to loopback in plain HTTP is probed through its own command** (`health --probe live|ready`), which the kubelet's HTTP probes could not reach
 
 #### Supply chain
 

@@ -14,6 +14,11 @@ First public release of the dashboard. Entries describe the product as shipped; 
 
 ### Added
 
+#### Alerting and outbound reach
+
+- **Alert routes the licence does not cover are named**: an `email` or `webhook` route with no `alert-notifications` on the licence is listed above the alerting table and marked on its row, since no agent sends it
+- **Outbound reach screen** (`/egress`) under agent settings, editing `egress.allow_private` and `egress.proxy`; the alerting editor seeds `log` and `otlp` routes
+
 #### Control plane
 
 - **Axum server** with a typed configuration, validation, and hot reload over `notify` + `ArcSwap` + `SIGHUP`
@@ -94,6 +99,7 @@ First public release of the dashboard. Entries describe the product as shipped; 
 - **Signed agent stop**: a protected agent is stopped only on a second administrator's approval; an agent gone silent with no signed stop heard is raised as critical
 - **MSSP views**: cross-tenant queue, policy templates and multi-cluster reports
 - **Screens gated as the price table gates**, a locked screen naming the licence feature it needs, agent quota checked against the highest licence
+- **Routing policies on the routing screen**: every policy of every host in scope, in the order the kernel tries them, with what it selects, where it sends and whether it is in force or withdrawn; a host whose kernel does not hold the rules its policies compile into is named above the table. The configuration editor writes `routing.policies`, `qos.install_fq`, `qos.untrusted_dscp_interfaces`, a pipe's `mode` and `horizon_ms`, and a classifier's `set_dscp`
 
 #### Tooling
 

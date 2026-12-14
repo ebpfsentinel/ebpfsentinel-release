@@ -14,6 +14,11 @@ First public release of the enterprise layer. Everything below is new relative t
 
 ### Added
 
+#### Alert notifications
+
+- **Email and webhook alert senders**, with `alerting.smtp`, run in the enterprise agent under the licence feature `alert-notifications` (Professional and up); a file naming them under a licence without the feature is refused at boot. SIEM connectors and their at-least-once delivery stay under `siem-integration`
+- **Webhook endpoints, mail relays and the enterprise connectors reaching an internal host** go through the agent's `egress.allow_private` policy
+
 #### Licensing
 
 - **One dual-signed licence format**: a three-line file carrying the payload, an Ed25519 signature and a post-quantum ML-DSA-65 signature, both of which must verify
