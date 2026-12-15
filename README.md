@@ -36,6 +36,7 @@ Operational workflows run from here, not from product repos:
 | [`.github/workflows/issue-measurements.yml`](.github/workflows/issue-measurements.yml) | dual-sign the release measurements manifest, aggregate changelog + SBOMs, driven by the same manifest |
 | [`.github/workflows/issue-revocations.yml`](.github/workflows/issue-revocations.yml) | publish the dual-signed revocation list |
 | [`.github/workflows/publish-package-repository.yml`](.github/workflows/publish-package-repository.yml) | rebuild and publish the signed apt and dnf repositories over the release's packages ([`docs/PACKAGE-REPOSITORY.md`](docs/PACKAGE-REPOSITORY.md)) |
+| [`.github/workflows/publish-docs-bundle.yml`](.github/workflows/publish-docs-bundle.yml) | pack the frozen documentation of a stable release as a signed asset, for estates that cannot reach the docs host ([`docs/RELEASES.md`](docs/RELEASES.md), step 9) |
 | [`.github/workflows/publish-content.yml`](.github/workflows/publish-content.yml) | cut a content bundle from [`content/`](content/README.md), dual-sign its manifest with the content pair and attach a keyless bundle, only on the bundle's own `content-v<N>` tag ([`docs/CONTENT.md`](docs/CONTENT.md)) |
 | [`.github/workflows/build-tls-offsets.yml`](.github/workflows/build-tls-offsets.yml) | resolve and prove the TLS offset catalogue over the images in [`tls-offsets/`](tls-offsets/README.md); signs nothing |
 | [`.github/workflows/acceptance.yml`](.github/workflows/acceptance.yml) | prove tamper is rejected at every layer |

@@ -1,0 +1,211 @@
+# The documentation of a stable release, packed for an estate without internet.
+#
+# Every error the agent prints names https://docs.ebpfsentinel.io/errors/<code>.
+# A host that cannot reach that address still has to read the page, so each
+# stable release carries the whole documentation site as a signed asset:
+# `ebpfsentinel-docs-<release>.tar.gz`, listed in `ebpfsentinel-docs-SHA256SUMS`
+# like every other blob here. The customer downloads it with the binaries and
+# carries both in; the agent never fetches anything from the docs host.
+#
+# Run it after step 8 of docs/RELEASES.md: the documentation is frozen for the
+# release only once `versions.json` in ebpfsentinel-docs names it first, and
+# that snapshot is what the bundle serves at its root. A run before the freeze
+# would pack the previous release's pages under this release's name, so it
+# refuses. The GitHub release must exist already (cut-release.yml made it);
+# this attaches to it and creates nothing.
+name: Publish docs bundle
+
+on:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: "Stable product version whose documentation to pack (must have releases/<version>.yaml)"
+        required: true
+        type: string
+
+concurrency:
+  group: docs-bundle-${{ inputs.release }}
+  cancel-in-progress: false
+
+permissions: {}
+
+env:
+  # True when the GitHub App that reads the private siblings is configured
+  # here (secret SIBLING_READER_PRIVATE_KEY, variable SIBLING_READER_CLIENT_ID).
+  SIBLING_READER: ${{ secrets.SIBLING_READER_PRIVATE_KEY != '' }}
+
+jobs:
+  build:
+    name: Build the documentation of ${{ inputs.release }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: release
+          persist-credentials: false
+
+      - name: Refuse a release that is not stable
+        env:
+          REL: ${{ inputs.release }}
+        run: |
+          set -euo pipefail
+          if ! printf '%s' "$REL" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::release '${REL}' is not a version"
+            exit 1
+          fi
+          manifest="release/releases/${REL}.yaml"
+          if [ ! -f "$manifest" ]; then
+            echo "::error::${manifest} does not exist"
+            exit 1
+          fi
+          if ! grep -qE '^status: stable([[:space:]]|$)' "$manifest"; then
+            echo "::error::${manifest} is not stable: only a stable release has a frozen documentation to pack"
+            exit 1
+          fi
+
+      - name: Mint the sibling read token
+        id: sibling-reader
+        if: env.SIBLING_READER == 'true'
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.SIBLING_READER_CLIENT_ID }}
+          private-key: ${{ secrets.SIBLING_READER_PRIVATE_KEY }}
+          owner: ebpfsentinel
+          repositories: ebpfsentinel-docs
+          permission-contents: read
+      - name: Hand the sibling read token to the steps below
+        if: steps.sibling-reader.outputs.token != ''
+        shell: bash
+        env:
+          TOKEN: ${{ steps.sibling-reader.outputs.token }}
+        run: echo "SIBLING_READ_TOKEN=${TOKEN}" >> "$GITHUB_ENV"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ebpfsentinel/ebpfsentinel-docs
+          ref: main
+          path: docs
+          token: ${{ env.SIBLING_READ_TOKEN || github.token }}
+          persist-credentials: false
+
+      - name: Refuse documentation not frozen for this release
+        working-directory: docs
+        env:
+          REL: ${{ inputs.release }}
+        run: |
+          set -euo pipefail
+          newest="$(node -e 'const v=require("./versions.json"); process.stdout.write(v[0] ?? "")')"
+          if [ "$newest" != "$REL" ]; then
+            echo "::error::ebpfsentinel-docs serves '${newest:-nothing}' at its root, not ${REL}: run step 8 of docs/RELEASES.md first"
+            exit 1
+          fi
+
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 22
+
+      - name: Build the site
+        working-directory: docs
+        run: |
+          set -euo pipefail
+          npm ci
+          npm run build
+
+      # The site is built for the root of a host, so it is read through any
+      # static file server rather than opened from the disk: a browser on
+      # file:// resolves /assets/ against the filesystem root.
+      - name: Pack the bundle
+        env:
+          REL: ${{ inputs.release }}
+        run: |
+          set -euo pipefail
+          STAGING="ebpfsentinel-docs-${REL}"
+          mkdir -p "${STAGING}"
+          cp -a docs/build/. "${STAGING}/site/"
+          cp docs/LICENSE "${STAGING}/LICENSE"
+          cat > "${STAGING}/README.txt" <<EOF
+          eBPFsentinel documentation, release ${REL}, for reading without internet.
+
+          Serve the site directory from any static file server, for example:
+
+            python3 -m http.server --directory site 8000
+
+          then open http://127.0.0.1:8000/. An error the agent prints names
+          https://docs.ebpfsentinel.io/errors/<code>; the same page is
+          http://127.0.0.1:8000/errors/<code> here.
+
+          The pages are published under CC BY 4.0 (LICENSE).
+          EOF
+          if [ -n "$(find "${STAGING}" -type l)" ]; then
+            echo "::error::the docs bundle would carry a symbolic link"
+            exit 1
+          fi
+          if [ ! -f "${STAGING}/site/errors/index.html" ]; then
+            echo "::error::the built site has no error index"
+            exit 1
+          fi
+          mkdir -p out
+          tar czf "out/${STAGING}.tar.gz" "${STAGING}"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ebpfsentinel-docs-bundle
+          path: out/
+          retention-days: 7
+
+  # The full remote form, as in every build workflow: Sigstore records the
+  # called ref as the certificate subject and every published policy pins
+  # @refs/tags/v*.
+  sign:
+    name: Sign the bundle
+    needs: [build]
+    permissions:
+      id-token: write
+      contents: read
+      attestations: write
+    uses: ebpfsentinel/ebpfsentinel-release/.github/workflows/sign-blob.yml@v1
+    with:
+      artifact-name: ebpfsentinel-docs-bundle
+
+  publish:
+    name: Attach to v${{ inputs.release }}
+    needs: [build, sign]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write # attaching to the one release named
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ebpfsentinel-docs-bundle
+          path: assets
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ebpfsentinel-docs-bundle-signatures
+          path: signatures
+
+      # The release holds one SHA256SUMS per signed bundle, each named after it.
+      - name: Name the checksum file after the bundle
+        run: |
+          set -euo pipefail
+          for f in signatures/SHA256SUMS*; do
+            mv "$f" "assets/ebpfsentinel-docs-$(basename "$f")"
+          done
+          mv signatures/* assets/ 2>/dev/null || true
+          ls -la assets
+
+      - name: Attach
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          REL: ${{ inputs.release }}
+        run: |
+          set -euo pipefail
+          if ! gh release view "v${REL}" >/dev/null 2>&1; then
+            echo "::error::release v${REL} does not exist: cut it first (cut-release.yml)"
+            exit 1
+          fi
+          gh release upload "v${REL}" assets/* --clobber
