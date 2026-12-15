@@ -106,6 +106,9 @@ First public release of the dashboard. Entries describe the product as shipped; 
 - **Dual code generation**: `xtask emit-server-openapi` plus progenitor clients for the agent and the server, with `utoipa` annotations across the route surface
 - **Docker development loop** with hot reload
 
+#### Error codes
+- **A refusal the agent answers shows its sentence and its code, linked to the page that explains it**, read off the problem document the agent answers. The console's own refusals answer the same problem document, with the same codes
+
 ### Changed
 
 - Agent configuration is served by section and its editors are read-only, so the operator-managed document stays authoritative

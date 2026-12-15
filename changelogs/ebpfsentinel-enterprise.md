@@ -206,6 +206,10 @@ First public release of the enterprise layer. Everything below is new relative t
 - **Integration test suites** with auto-generated licences and two-node failover election
 - **Full security tooling in CI**
 
+#### Error codes
+- **The enterprise refusals carry their own codes** (`LIC-` for the licence, `FED-` for federation, `TEN-` for tenants, `PRT-` for the portal link, `CHG-` for change control, `CLU-` for a degraded cluster) beside the agent's, answered as the same RFC 9457 problem document with the page that fixes them under `https://docs.ebpfsentinel.io/errors/<code>`. A licence refusal names the licence feature it lacks, so the page can say which key carries it
+- **`errors.json`** lists the enterprise catalogue generated from the binary's table, the way the agent's lists its own
+
 ### Changed
 
 - `TenantAppService` migrated to lock-free `ArcSwap`

@@ -68,6 +68,12 @@ Within each release, entries are grouped **Added → Changed → Fixed → Secur
 - **`set_dscp` on a classifier** writes a DSCP code point into every packet it matches, IPv4 checksum patched, ECN bits kept. **`qos.untrusted_dscp_interfaces`** resets the DSCP of packets arriving on the named interfaces to 0 before classification, so a sender beyond the boundary cannot pick its own class; the list is read when the programs load
 - **Routing policies** (`routing.policies`): traffic selected by source prefix, zone, firewall mark or DSCP leaves through a named gateway or is looked up in a named table, ahead of the default route. Each compiles into kernel routing rules; a policy through a gateway that fails its probe is withdrawn and written back when the gateway recovers, and the main table's more specific routes keep winning. IPv4 only, refused by a rootless agent. Read with `GET /api/v1/routing/policies` and `ebpfsentinel-agent routing policies`; the capability entry `routing_policies` names the fallback
 
+#### Error codes
+- **Every refusal carries a stable code** of the form `CFG-006` or `API-012`, the same in the log line, the REST answer, the CLI message and the gRPC `ErrorInfo`, so a reader searches one string instead of a sentence that changes with the wording
+- **REST refusals answer RFC 9457 problem documents** (`application/problem+json`: `type`, `title`, `status`, `detail`, `code`), the `type` being the page that explains the code at `https://docs.ebpfsentinel.io/errors/<code>`. A configuration check answers 422 with its fault in `errors[]`, carrying its own code, its path and, when the document was YAML, its line and column; a refused write answers 400 with that fault's code
+- **`ebpfsentinel-agent` prints the code and the page** under every error it exits on; the page states what happened, why, and the fix, and is part of the documentation that ships offline with each stable release
+- **`errors.json`**, the catalogue of every code with its title and status, is generated from the agent's own table, so a code never exists in the binary without its page
+
 ### Changed
 
 #### Removal and the chart's API
