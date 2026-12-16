@@ -362,30 +362,30 @@ done
 
 | Repository | Workflow | When | Before a cut |
 |---|---|---|---|
-| `ebpfsentinel` | `integration.yml` | daily | required |
+| `ebpfsentinel` | `integration.yml` | weekly | required |
 | `ebpfsentinel` | `kernel-matrix.yml` | weekly | required |
-| `ebpfsentinel` | `security.yml` | daily | required |
+| `ebpfsentinel` | `security.yml` | weekly | required |
 | `ebpfsentinel` | `security-policy.yml` | weekly | required |
 | `ebpfsentinel` | `benchmarks.yml` | weekly | watch |
 | `ebpfsentinel` | `mutation.yml` | weekly | watch |
-| `ebpfsentinel-enterprise` | `integration.yml` | daily | required |
-| `ebpfsentinel-enterprise` | `nightly.yml` | daily | required |
-| `ebpfsentinel-enterprise` | `fuzz-build.yml` | daily | required |
-| `ebpfsentinel-enterprise` | `sibling-pin-age.yml` | daily | required |
+| `ebpfsentinel-enterprise` | `integration.yml` | weekly | required |
+| `ebpfsentinel-enterprise` | `nightly.yml` | weekly | required |
+| `ebpfsentinel-enterprise` | `fuzz-build.yml` | weekly | required |
+| `ebpfsentinel-enterprise` | `sibling-pin-age.yml` | weekly | required |
 | `ebpfsentinel-enterprise` | `multi-node.yml` | weekly | required |
 | `ebpfsentinel-enterprise` | `security.yml` | weekly | required |
 | `ebpfsentinel-enterprise` | `security-policy.yml` | weekly | required |
 | `ebpfsentinel-enterprise` | `benchmarks.yml` | monthly | watch |
 | `ebpfsentinel-enterprise` | `mutation.yml` | monthly | watch |
-| `ebpfsentinel-operator` | `lanes.yaml` | daily | required |
+| `ebpfsentinel-operator` | `lanes.yaml` | weekly | required |
 | `ebpfsentinel-operator` | `security-policy.yml` | weekly | required |
-| `ebpfsentinel-dashboard` | `e2e.yml` | daily | required |
+| `ebpfsentinel-dashboard` | `e2e.yml` | weekly | required |
 | `ebpfsentinel-dashboard` | `real-agent.yml` | weekly | required |
 | `ebpfsentinel-dashboard` | `security-policy.yml` | weekly | required |
 | `ebpfsentinel-dashboard` | `perf-budget.yml` | monthly | watch |
 | `anomstream` | `ci.yml` | weekly | required |
 | `ebpfsentinel-docs` | `links.yml` | weekly | required |
-| `ebpfsentinel-release` | `surfaces.yml` | daily | required |
+| `ebpfsentinel-release` | `surfaces.yml` | weekly | required |
 | `ebpfsentinel-release` | `rescan-images.yml` | weekly | after the cut: rescans what is already published |
 
 A lane added to a component repository is added here in the same change, or

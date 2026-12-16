@@ -10,9 +10,9 @@ on:
   push:
     branches: [main]
   schedule:
-    # A chart value added upstream is caught within a day even when nothing
+    # A chart value added upstream is caught within a week even when nothing
     # changes here.
-    - cron: "17 5 * * *"
+    - cron: "17 5 * * 1"
   workflow_dispatch:
 
 permissions: {}
